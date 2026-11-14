@@ -33,6 +33,12 @@ board-rev-a = []
 heater-replay = []
 # Real heater on the RS-485 port (polling not implemented yet; receive-only monitor runs).
 heater-rs485 = ["dep:cta2045"]
+# Bench test of the RS-485 path instead of the monitor: sends a pattern every 2 seconds and
+# checks it comes back. Needs the transceiver's /RE tied to GND (receiver always on).
+rs485-selftest = ["heater-rs485"]
+# Bench test of the LEDs instead of the status display: steps each LED through red, green,
+# blue and off, dimly, logging each step.
+led-test = []
 
 [dependencies]
 anyhow = "1"

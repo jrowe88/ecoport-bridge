@@ -63,8 +63,10 @@ mod rs485 {
         rx: impl InputPin + 'static,
         de: impl OutputPin + 'static,
     ) -> anyhow::Result<Box<dyn HeaterSource>> {
-        let uart = crate::rs485::open(uart, tx, rx, de)?;
-        crate::rs485::spawn_monitor(uart)?;
+        #[cfg(feature = "rs485-selftest")]
+        crate::rs485::spawn_selftest(uart, tx, rx, de)?;
+        #[cfg(not(feature = "rs485-selftest"))]
+        crate::rs485::spawn_monitor(crate::rs485::open(uart, tx, rx, de)?)?;
         Ok(Box::new(Rs485Heater))
     }
 }

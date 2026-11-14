@@ -197,8 +197,14 @@ impl StatusLed {
 ///
 /// Only returns if the LEDs can't be set up. Errors while sending a frame are logged and
 /// the animation carries on, so one glitch doesn't freeze the status display.
+#[cfg_attr(feature = "led-test", allow(unreachable_code))]
 fn animate(pin: impl OutputPin, led: &StatusLed) -> anyhow::Result<()> {
     let mut strip = Ws2812::new(pin)?;
+    #[cfg(feature = "led-test")]
+    {
+        let _ = led;
+        return led_test(&mut strip);
+    }
 
     // Position within LED 0's current pattern cycle, `0.0..1.0`.
     let mut phase = 0.0_f32;
@@ -243,4 +249,34 @@ fn breathe_brightness(phase: f32) -> f32 {
     let perceived = level * level;
 
     (MIN_BRIGHTNESS + (1.0 - MIN_BRIGHTNESS) * perceived) * MAX_BRIGHTNESS
+}
+
+/// Bench test: one LED and one color at a time, so a wrong color order or a broken link
+/// between LEDs is easy to spot. Each step is logged with what should be showing.
+#[cfg(feature = "led-test")]
+fn led_test(strip: &mut Ws2812) -> anyhow::Result<()> {
+    const LEVEL: u8 = 32;
+    const STEP: Duration = Duration::from_millis(1500);
+    let steps = [
+        ("red", Rgb::new(LEVEL, 0, 0)),
+        ("green", Rgb::new(0, LEVEL, 0)),
+        ("blue", Rgb::new(0, 0, LEVEL)),
+    ];
+
+    loop {
+        for index in 0..LED_COUNT {
+            for (name, color) in steps {
+                let mut colors = [Rgb::default(); LED_COUNT];
+                colors[index] = color;
+                log::info!("LED test: LED {index} {name}, others off");
+                if let Err(e) = strip.set_colors(&colors) {
+                    log::warn!("LED test: send failed: {e}");
+                }
+                thread::sleep(STEP);
+            }
+        }
+        log::info!("LED test: all off");
+        strip.set_colors(&[Rgb::default(); LED_COUNT])?;
+        thread::sleep(STEP);
+    }
 }

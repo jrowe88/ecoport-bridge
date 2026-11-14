@@ -23,10 +23,10 @@ only apply when you run cargo inside `ucm/`. In `cta2045/` and `bridge-core/`, p
 
 | Function | GPIO |
 |---|---|
-| RS-485 TX (UART1) | 18 |
-| RS-485 RX (UART1) | 19 |
-| RS-485 driver enable (UART1 RTS) | 20 |
-| WS2812 status LEDs (data) | 8 |
+| RS-485 TX (UART1, to DI) | 8 (strapping pin: pulled up, must be high at boot) |
+| RS-485 RX (UART1, from RO) | 11 |
+| RS-485 driver enable (UART1 RTS, to DE and /RE) | 10 |
+| WS2812 status LEDs (data, via 74AHCT125) | 20 |
 | I²C SDA / SCL (Qwiic) | 21 / 22 |
 | Spare | 23 |
 | USB D− / D+ (native USB-Serial/JTAG) | 12 / 13 |
@@ -68,6 +68,15 @@ Exactly one board and one heater source; the build fails with a clear message ot
 | (default) `board-devkit,heater-replay` | ESP32-C6 dev kit, 1 LED | Replay of `captures/rinnai/` recordings, uploaded as `"simulated": true` |
 | `--no-default-features --features board-rev-a,heater-replay` | Rev-A board or breadboard, 2 LEDs | Replay |
 | `--no-default-features --features board-rev-a,heater-rs485` | Rev-A board on a heater | RS-485 (CTA-2045 polling not written yet: every poll fails, the receive-only monitor logs packets) |
+
+Bench-test features, added to a rev-A build (`board-devkit` can't use RS-485, since its LED is on GPIO8):
+
+| Feature | What it does |
+|---|---|
+| `rs485-selftest` | Replaces the monitor with a loopback test: sends a pattern every 2 s and logs PASS or FAIL. Needs the transceiver's /RE tied to GND (DE stays on GPIO10) so it hears its own echo. Transmits, so never on a heater |
+| `led-test` | Replaces the status display with a dim red, green, blue step through each LED in turn, logging each step |
+
+For example: `--no-default-features --features board-rev-a,rs485-selftest,led-test`.
 
 ### Status LEDs
 

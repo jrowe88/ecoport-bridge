@@ -83,12 +83,16 @@ fn main() -> anyhow::Result<()> {
     let pins = peripherals.pins;
 
     // Start the LEDs first so they animate while Wi-Fi setup blocks below.
-    // Both boards: WS2812 data on GPIO8 (rev A through a level shifter).
+    // Rev A: WS2812 data on GPIO20 through a level shifter. The dev kit's onboard LED is
+    // on GPIO8.
+    #[cfg(feature = "board-rev-a")]
+    let led = StatusLed::start(pins.gpio20)?;
+    #[cfg(feature = "board-devkit")]
     let led = StatusLed::start(pins.gpio8)?;
 
-    // Both boards: SP3485 RS-485 transceiver on UART1, TX GPIO18, RX GPIO19, DE GPIO20.
+    // SP3485 RS-485 transceiver on UART1: TX (DI) GPIO8, RX (RO) GPIO11, DE/RE GPIO10.
     #[cfg(feature = "heater-rs485")]
-    let heater = heater::open(peripherals.uart1, pins.gpio18, pins.gpio19, pins.gpio20)?;
+    let heater = heater::open(peripherals.uart1, pins.gpio8, pins.gpio11, pins.gpio10)?;
     #[cfg(not(feature = "heater-rs485"))]
     let heater = heater::open()?;
     let simulated = heater.is_simulated();
