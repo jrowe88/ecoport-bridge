@@ -100,13 +100,16 @@ fn main() -> anyhow::Result<()> {
     let nvs = EspDefaultNvsPartition::take()?;
     let seq = SeqAllocator::new(Box::new(NvsSeqStore::new(nvs.clone())?));
 
+    let sys_loop = EspSystemEventLoop::take()?;
     let mut wifi = wifi::start(
         peripherals.modem,
-        EspSystemEventLoop::take()?,
+        sys_loop.clone(),
         nvs,
         WIFI_SSID,
         WIFI_PASSWORD,
     )?;
+    // Kept alive by the loop below, like `wifi`.
+    let _disconnect_log = wifi::log_disconnects(&sys_loop)?;
     // Kept alive by the loop below, like `wifi`.
     let _sntp = clock::start()?;
 
@@ -147,8 +150,18 @@ fn main() -> anyhow::Result<()> {
 
             match wifi::connect(&mut wifi) {
                 Ok(ip) => {
-                    log::info!("Wi-Fi connected, IP address {ip}");
                     wifi::set_link_up(true);
+                    match wifi::rssi_dbm() {
+                        Some(rssi) => log::info!(
+                            "Wi-Fi connected, IP address {ip}, signal {rssi} dBm ({}), AP {}",
+                            wifi::signal_quality(rssi),
+                            wifi::access_point().map_or_else(
+                                || "unknown".into(),
+                                |(bssid, channel)| format!("{} channel {channel}", wifi::mac(bssid))
+                            )
+                        ),
+                        None => log::info!("Wi-Fi connected, IP address {ip}"),
+                    }
                     led.set_status(if RAINBOW_WHEN_CONNECTED {
                         LedStatus::Rainbow
                     } else {

@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 #[cfg(not(feature = "rs485-selftest"))]
-use cta2045::StreamParser;
+use cta2045::ucm::{hex, Event, Session};
 use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{AnyInputPin, InputPin, OutputPin};
 use esp_idf_svc::hal::uart::{config, Uart, UartDriver};
@@ -18,8 +18,12 @@ use esp_idf_svc::hal::units::Hertz;
 /// (the last three are the driver's defaults).
 const BAUD: Hertz = Hertz(19_200);
 
-/// A gap this long with no bytes ends any partial packet, which is then discarded.
+/// Read timeout in the self-test, and the most a send may take.
 const INTER_BYTE_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// How long each UCM loop pass waits for received bytes.
+#[cfg(not(feature = "rs485-selftest"))]
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Stack size for the receive thread. Most of it is headroom for log formatting.
 const TASK_STACK_SIZE: usize = 6144;
@@ -46,55 +50,83 @@ pub fn open<'d>(
     )?)
 }
 
-/// Spawns a thread that logs every packet the heater sends.
-///
-/// Receive only: nothing is transmitted, so this is safe to run on a live heater during
-/// bring-up.
+/// How often the UCM asks the heater for its state and a Commodity Read.
 #[cfg(not(feature = "rs485-selftest"))]
-pub fn spawn_monitor(uart: UartDriver<'static>) -> anyhow::Result<()> {
+const KEEPALIVE_MS: u64 = 10_000;
+
+/// Spawns the thread that runs the CTA-2045 UCM session on the bus.
+///
+/// It answers everything the heater sends and polls it every [`KEEPALIVE_MS`] with
+/// read-only queries (see [`cta2045::ucm`]). Every event is logged, then passed to
+/// `on_event`.
+#[cfg(not(feature = "rs485-selftest"))]
+pub fn spawn_ucm(
+    uart: UartDriver<'static>,
+    on_event: impl FnMut(&Event) + Send + 'static,
+) -> anyhow::Result<()> {
     thread::Builder::new()
-        .name("rs485_rx".into())
+        .name("rs485_ucm".into())
         .stack_size(TASK_STACK_SIZE)
-        .spawn(move || monitor(&uart))?;
+        .spawn(move || run_ucm(&uart, on_event))?;
 
     Ok(())
 }
 
-/// Body of the receive thread. Never returns.
+/// Body of the UCM thread. Never returns.
 #[cfg(not(feature = "rs485-selftest"))]
-fn monitor(uart: &UartDriver) {
-    let mut parser = StreamParser::new();
+fn run_ucm(uart: &UartDriver, mut on_event: impl FnMut(&Event)) {
+    // SAFETY: No preconditions.
+    let seed = unsafe { esp_idf_svc::sys::esp_random() };
+    let mut session = Session::new(crate::clock::uptime_ms(), KEEPALIVE_MS, seed);
     let mut buf = [0u8; 128];
-    let timeout = TickType::from(INTER_BYTE_TIMEOUT).ticks();
+    // One RTOS tick (10 ms): the loop's time resolution.
+    let poll = TickType::from(POLL_INTERVAL).ticks();
+    let tx_timeout = TickType::from(INTER_BYTE_TIMEOUT).ticks();
 
     loop {
         // An idle line ends the read with ESP_ERR_TIMEOUT rather than Ok(0).
-        let read = match uart.read(&mut buf, timeout) {
+        let read = match uart.read(&mut buf, poll) {
             Err(e) if e.code() == esp_idf_svc::sys::ESP_ERR_TIMEOUT => Ok(0),
             other => other,
         };
+        let now = crate::clock::uptime_ms();
         match read {
-            Ok(0) => {
-                let stale = parser.flush_stale();
-                if stale > 0 {
-                    log::warn!("Discarded {stale} bytes of an incomplete packet");
-                }
-            }
-            Ok(n) => {
-                let dropped_before = parser.dropped_bytes();
-                for frame in parser.feed(&buf[..n]) {
-                    log::info!("RX {}", hex(&frame.raw));
-                }
-                let dropped = parser.dropped_bytes() - dropped_before;
-                if dropped > 0 {
-                    log::warn!("Skipped {dropped} junk bytes");
-                }
-            }
+            Ok(n) => session.receive(&buf[..n], now),
             Err(e) => {
                 log::warn!("RS-485 read failed: {e}");
                 thread::sleep(INTER_BYTE_TIMEOUT);
             }
         }
+
+        if let Some(tx) = session.tick(crate::clock::uptime_ms()) {
+            // Half-duplex mode raises DE for exactly as long as the bytes take to send.
+            if let Err(e) = uart.write(&tx).and_then(|_| uart.wait_tx_done(tx_timeout)) {
+                log::warn!("RS-485 send failed: {e}");
+            }
+        }
+
+        for event in session.drain_events() {
+            log_event(&event);
+            on_event(&event);
+        }
+    }
+}
+
+#[cfg(not(feature = "rs485-selftest"))]
+fn log_event(event: &Event) {
+    match event {
+        Event::Received { raw, note } => log::info!("RX {} | {note}", hex(raw)),
+        Event::Sent { raw, label, attempt: 0 } => log::info!("TX {} | {label}", hex(raw)),
+        Event::Sent { raw, label, attempt } => {
+            log::info!("TX {} | {label} (retry {attempt})", hex(raw));
+        }
+        Event::NoAck { label, giving_up: true, .. } => {
+            log::warn!("No ACK for {label}; giving up");
+        }
+        Event::NoAck { label, .. } => log::warn!("No ACK for {label}; will retry"),
+        Event::DroppedPartial(n) => log::warn!("Discarded {n} bytes of an incomplete packet"),
+        // Already described by the Received note.
+        Event::OpState(_) | Event::CommodityRead(_) | Event::DeviceInfo(_) => {}
     }
 }
 
@@ -191,6 +223,7 @@ fn selftest(
 }
 
 /// Formats bytes as space-separated hex, matching the capture tools (`08 01 00 00 7e cd`).
+#[cfg(feature = "rs485-selftest")]
 fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()

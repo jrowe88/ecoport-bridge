@@ -4,10 +4,12 @@ use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::anyhow;
-use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::eventloop::{EspSubscription, EspSystemEventLoop, System};
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
-use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
+use esp_idf_svc::wifi::{
+    AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiEvent,
+};
 
 pub type Wifi = BlockingWifi<EspWifi<'static>>;
 
@@ -35,6 +37,85 @@ pub fn rssi_dbm() -> Option<i8> {
     // SAFETY: `rssi` is a valid out-pointer for the duration of the call.
     esp_idf_svc::sys::esp!(unsafe { esp_idf_svc::sys::esp_wifi_sta_get_rssi(&mut rssi) }).ok()?;
     Some(rssi.clamp(i8::MIN.into(), i8::MAX.into()) as i8)
+}
+
+/// The access point the station is joined to: BSSID (its MAC address) and channel.
+///
+/// With a mesh network, every node shares the SSID but has its own BSSID, so this shows
+/// which node the board picked.
+pub fn access_point() -> Option<([u8; 6], u8)> {
+    let mut info = esp_idf_svc::sys::wifi_ap_record_t::default();
+    // SAFETY: `info` is a valid out-pointer for the duration of the call.
+    esp_idf_svc::sys::esp!(unsafe { esp_idf_svc::sys::esp_wifi_sta_get_ap_info(&mut info) })
+        .ok()?;
+    Some((info.bssid, info.primary))
+}
+
+/// Formats a MAC address as `aa:bb:cc:dd:ee:ff`.
+pub fn mac(bytes: [u8; 6]) -> String {
+    bytes.map(|b| format!("{b:02x}")).join(":")
+}
+
+/// Logs every disconnection with the reason the driver or access point gave. Keep the
+/// returned subscription alive for as long as the logging is wanted.
+pub fn log_disconnects(
+    sys_loop: &EspSystemEventLoop,
+) -> anyhow::Result<EspSubscription<'static, System>> {
+    Ok(sys_loop.subscribe::<WifiEvent, _>(|event| {
+        if let WifiEvent::StaDisconnected(info) = event {
+            let reason = info.reason();
+            log::warn!(
+                "Wi-Fi disconnected from {} (signal {} dBm): reason {reason} ({})",
+                mac(info.bssid()),
+                info.rssi(),
+                disconnect_reason(reason)
+            );
+        }
+    })?)
+}
+
+/// Names for the common `wifi_err_reason_t` codes (802.11 reason codes below 200,
+/// ESP-IDF's own from 200).
+fn disconnect_reason(reason: u16) -> &'static str {
+    match reason {
+        1 => "unspecified",
+        2 => "auth expired",
+        3 => "deauthenticated: AP is leaving or steering us away",
+        4 => "disassociated: inactivity",
+        5 => "AP has too many clients",
+        6 => "not authenticated",
+        7 => "not associated",
+        8 => "disassociated: AP is leaving or steering us away",
+        14 => "MIC failure",
+        15 => "4-way handshake timeout",
+        16 => "group key update timeout",
+        23 => "802.1X auth failed",
+        34 => "too many missed acks",
+        200 => "beacon timeout: lost the AP",
+        201 => "no AP found",
+        202 => "auth failed",
+        203 => "association failed",
+        204 => "handshake timeout",
+        205 => "connection failed",
+        206 => "AP TSF reset",
+        207 => "roaming",
+        208 => "association comeback time too long",
+        209 => "SA query timeout",
+        210 => "no AP with compatible security",
+        211 => "no AP within auth mode threshold",
+        212 => "no AP within RSSI threshold",
+        _ => "see wifi_err_reason_t",
+    }
+}
+
+/// A rough description of a signal strength, for log messages.
+pub fn signal_quality(rssi_dbm: i8) -> &'static str {
+    match rssi_dbm {
+        -55.. => "strong",
+        -67..=-56 => "good",
+        -75..=-68 => "weak",
+        _ => "very weak",
+    }
 }
 
 /// Creates the Wi-Fi driver in station mode and starts the radio, without connecting yet.

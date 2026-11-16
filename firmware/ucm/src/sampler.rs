@@ -88,6 +88,19 @@ fn run(
                 buffer_depth: outbox.depth() as u32,
                 reset_reason: reset_reason.clone(),
             };
+            match health.rssi_dbm {
+                Some(rssi) => log::info!(
+                    "Health: Wi-Fi signal {rssi} dBm ({}), free heap {} bytes, {} records waiting",
+                    wifi::signal_quality(rssi),
+                    health.free_heap_bytes,
+                    health.buffer_depth
+                ),
+                None => log::info!(
+                    "Health: Wi-Fi down, free heap {} bytes, {} records waiting",
+                    health.free_heap_bytes,
+                    health.buffer_depth
+                ),
+            }
             outbox.push([recorder.health(health, now)]);
         }
 

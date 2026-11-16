@@ -5,6 +5,8 @@
 
 pub mod checksum;
 pub mod framing;
+pub mod ucm;
 
 pub use checksum::{compute_checksum, verify_checksum};
 pub use framing::{frame, unframe, Frame, FrameError, StreamParser};
+pub use ucm::Session;

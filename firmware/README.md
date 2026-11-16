@@ -67,13 +67,13 @@ Exactly one board and one heater source; the build fails with a clear message ot
 |---|---|---|
 | (default) `board-devkit,heater-replay` | ESP32-C6 dev kit, 1 LED | Replay of `captures/rinnai/` recordings, uploaded as `"simulated": true` |
 | `--no-default-features --features board-rev-a,heater-replay` | Rev-A board or breadboard, 2 LEDs | Replay |
-| `--no-default-features --features board-rev-a,heater-rs485` | Rev-A board on a heater | RS-485 (CTA-2045 polling not written yet: every poll fails, the receive-only monitor logs packets) |
+| `--no-default-features --features board-rev-a,heater-rs485` | Rev-A board on a heater | RS-485: acts as the CTA-2045 UCM, answers the heater and polls its operational state and Commodity Read every 10 s (read-only, no DR commands) |
 
 Bench-test features, added to a rev-A build (`board-devkit` can't use RS-485, since its LED is on GPIO8):
 
 | Feature | What it does |
 |---|---|
-| `rs485-selftest` | Replaces the monitor with a loopback test: sends a pattern every 2 s and logs PASS or FAIL. Needs the transceiver's /RE tied to GND (DE stays on GPIO10) so it hears its own echo. Transmits, so never on a heater |
+| `rs485-selftest` | Replaces the UCM session with a loopback test: sends a pattern every 2 s and logs PASS or FAIL. Needs the transceiver's /RE tied to GND (DE stays on GPIO10) so it hears its own echo. Transmits, so never on a heater |
 | `led-test` | Replaces the status display with a dim red, green, blue step through each LED in turn, logging each step |
 
 For example: `--no-default-features --features board-rev-a,rs485-selftest,led-test`.
