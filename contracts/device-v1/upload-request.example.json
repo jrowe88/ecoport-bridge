@@ -42,7 +42,11 @@
       "rssiDbm": -58,
       "freeHeapBytes": 182344,
       "bufferDepth": 4,
-      "resetReason": "PowerOn"
+      "resetReason": "PowerOn",
+      "uploadFailures": 2,
+      "lastUploadStatus": 503,
+      "lastUploadError": null,
+      "secondsSinceUpload": 150
     }
   ]
 }

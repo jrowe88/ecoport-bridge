@@ -224,6 +224,10 @@ public sealed class RecordIngestor(ITableStore store, ILogger<RecordIngestor>? l
             FreeHeapBytes = r.FreeHeapBytes,
             BufferDepth = r.BufferDepth,
             ResetReason = r.ResetReason,
+            UploadFailures = r.UploadFailures,
+            LastUploadStatus = r.LastUploadStatus,
+            LastUploadError = r.LastUploadError,
+            SecondsSinceUpload = r.SecondsSinceUpload,
         };
     }
 

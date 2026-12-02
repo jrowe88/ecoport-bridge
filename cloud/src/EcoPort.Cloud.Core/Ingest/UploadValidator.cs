@@ -9,6 +9,7 @@ public static class UploadValidator
     public const int MaxRecords = 100;
     public static readonly TimeSpan MaxFuture = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
+    public const int MaxUploadErrorLength = 32;
 
     /// <returns>Null when valid, otherwise a message for the <c>400</c> body.</returns>
     public static string? Validate(UploadRequest req, string headerDeviceId, DateTimeOffset now)
@@ -66,6 +67,16 @@ public static class UploadValidator
 
                     break;
                 case RecordKinds.Health:
+                    if (r.LastUploadStatus is { } status && status is < 100 or > 599)
+                    {
+                        return Invalid(i, $"lastUploadStatus {status} is not an HTTP status");
+                    }
+
+                    if (r.LastUploadError is { Length: > MaxUploadErrorLength })
+                    {
+                        return Invalid(i, $"lastUploadError is longer than {MaxUploadErrorLength} characters");
+                    }
+
                     break;
                 default:
                     return Invalid(i, $"has unknown kind '{r.Kind}' (expected sample, event or health)");

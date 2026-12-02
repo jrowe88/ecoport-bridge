@@ -31,6 +31,28 @@ pub struct Health {
     /// Records waiting in the upload buffer.
     pub buffer_depth: u32,
     pub reset_reason: String,
+    pub upload: UploadHealth,
+}
+
+/// How uploads have been going, as of a health record.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UploadHealth {
+    /// Uploads that failed since the last one that succeeded (0 if the last one succeeded).
+    pub consecutive_failures: u32,
+    /// Why the most recent failed upload since boot failed; `None` if none has.
+    pub last_failure: Option<UploadFailure>,
+    /// Seconds since the last successful upload; `None` if none since boot.
+    pub secs_since_success: Option<u32>,
+}
+
+/// Why an upload failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UploadFailure {
+    /// The server answered with this HTTP status (anything but 200).
+    Http(u16),
+    /// No usable answer. A short camelCase name such as `connect`, `timeout` or
+    /// `badResponse`; see `contracts/device-v1/README.md`.
+    Transport(&'static str),
 }
 
 /// Something that happened, as opposed to a periodic sample.
@@ -51,7 +73,9 @@ pub enum RecordBody {
         link: LinkStats,
     },
     Event(EventKind),
-    Health(Health),
+    /// Boxed because it is by far the biggest variant and comes only every 5 minutes, so the
+    /// other records in the upload buffer stay small.
+    Health(Box<Health>),
 }
 
 /// One numbered record.
@@ -90,12 +114,13 @@ mod tests {
     #[test]
     fn only_events_are_events() {
         assert!(record(RecordBody::Event(EventKind::TimeSynced)).is_event());
-        assert!(!record(RecordBody::Health(Health {
+        assert!(!record(RecordBody::Health(Box::new(Health {
             rssi_dbm: None,
             free_heap_bytes: 0,
             buffer_depth: 0,
             reset_reason: String::new(),
-        }))
+            upload: UploadHealth::default(),
+        })))
         .is_event());
         assert!(!record(RecordBody::Sample {
             reading: HeaterReading {

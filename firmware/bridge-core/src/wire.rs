@@ -6,7 +6,9 @@
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 
-use crate::record::{EventKind, Health, HeaterReading, LinkStats, Record, RecordBody};
+use crate::record::{
+    EventKind, Health, HeaterReading, LinkStats, Record, RecordBody, UploadFailure,
+};
 use crate::time::format_rfc3339_millis;
 
 /// The top-level fields of an upload that aren't records.
@@ -86,7 +88,7 @@ impl<'a> WireRecord<'a> {
                 }),
             ),
             RecordBody::Event(event) => ("event", WireBody::Event(WireEvent::from(event))),
-            RecordBody::Health(health) => ("health", WireBody::Health(WireHealth::from(health))),
+            RecordBody::Health(health) => ("health", WireBody::Health(WireHealth::from(&**health))),
         };
 
         Self {
@@ -193,15 +195,28 @@ struct WireHealth<'a> {
     free_heap_bytes: u32,
     buffer_depth: u32,
     reset_reason: &'a str,
+    upload_failures: u32,
+    last_upload_status: Option<u16>,
+    last_upload_error: Option<&'static str>,
+    seconds_since_upload: Option<u32>,
 }
 
 impl<'a> From<&'a Health> for WireHealth<'a> {
     fn from(h: &'a Health) -> Self {
+        let (last_upload_status, last_upload_error) = match h.upload.last_failure {
+            Some(UploadFailure::Http(status)) => (Some(status), None),
+            Some(UploadFailure::Transport(kind)) => (None, Some(kind)),
+            None => (None, None),
+        };
         Self {
             rssi_dbm: h.rssi_dbm,
             free_heap_bytes: h.free_heap_bytes,
             buffer_depth: h.buffer_depth,
             reset_reason: &h.reset_reason,
+            upload_failures: h.upload.consecutive_failures,
+            last_upload_status,
+            last_upload_error,
+            seconds_since_upload: h.upload.secs_since_success,
         }
     }
 }
@@ -209,7 +224,7 @@ impl<'a> From<&'a Health> for WireHealth<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::{EventKind, Record, RecordBody};
+    use crate::record::{EventKind, Health, Record, RecordBody, UploadFailure, UploadHealth};
 
     #[test]
     fn parses_response() {
@@ -270,8 +285,7 @@ mod tests {
         assert_eq!(restored["data"], serde_json::json!({}));
     }
 
-    #[test]
-    fn missing_rssi_is_null() {
+    fn health_json(upload: UploadHealth) -> serde_json::Value {
         let meta = UploadMeta {
             device_id: "WH001",
             boot_id: "00000000",
@@ -281,17 +295,56 @@ mod tests {
         let record = Record {
             seq: 1,
             uptime_ms: 0,
-            body: RecordBody::Health(crate::record::Health {
+            body: RecordBody::Health(Box::new(Health {
                 rssi_dbm: None,
                 free_heap_bytes: 1,
                 buffer_depth: 2,
                 reset_reason: "Software".into(),
-            }),
+                upload,
+            })),
         };
         let body: serde_json::Value =
             serde_json::from_str(&upload_body(&meta, &[record], 0)).unwrap();
-        let health = &body["records"][0];
+        body["records"][0].clone()
+    }
+
+    #[test]
+    fn missing_rssi_is_null() {
+        let health = health_json(UploadHealth::default());
         assert!(health.as_object().unwrap().contains_key("rssiDbm"));
         assert!(health["rssiDbm"].is_null());
+    }
+
+    #[test]
+    fn upload_health_before_any_upload() {
+        let health = health_json(UploadHealth::default());
+        assert_eq!(health["uploadFailures"], 0);
+        assert!(health["lastUploadStatus"].is_null());
+        assert!(health["lastUploadError"].is_null());
+        assert!(health["secondsSinceUpload"].is_null());
+    }
+
+    #[test]
+    fn upload_health_http_failure() {
+        let health = health_json(UploadHealth {
+            consecutive_failures: 7,
+            last_failure: Some(UploadFailure::Http(403)),
+            secs_since_success: Some(420),
+        });
+        assert_eq!(health["uploadFailures"], 7);
+        assert_eq!(health["lastUploadStatus"], 403);
+        assert!(health["lastUploadError"].is_null());
+        assert_eq!(health["secondsSinceUpload"], 420);
+    }
+
+    #[test]
+    fn upload_health_transport_failure() {
+        let health = health_json(UploadHealth {
+            consecutive_failures: 1,
+            last_failure: Some(UploadFailure::Transport("timeout")),
+            secs_since_success: Some(75),
+        });
+        assert!(health["lastUploadStatus"].is_null());
+        assert_eq!(health["lastUploadError"], "timeout");
     }
 }

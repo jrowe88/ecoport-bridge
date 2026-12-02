@@ -42,6 +42,23 @@ public class RecordIngestorTests
         Assert.Equal(182344, events[2].FreeHeapBytes);
         Assert.Equal(4, events[2].BufferDepth);
         Assert.Equal("PowerOn", events[2].ResetReason);
+        Assert.Equal(2, events[2].UploadFailures);
+        Assert.Equal(503, events[2].LastUploadStatus);
+        Assert.Null(events[2].LastUploadError);
+        Assert.Equal(150, events[2].SecondsSinceUpload);
+    }
+
+    [Fact]
+    public async Task HealthFromOlderFirmware_StoresNoUploadOutcomes()
+    {
+        await _ingestor.IngestAsync(Upload(Health(1, "2026-10-09T20:30:00.120Z")), Now, CancellationToken.None);
+
+        var health = Assert.Single(_store.Rows<DeviceEventEntity>(TableNames.DeviceEvents));
+        Assert.Equal(4, health.BufferDepth);
+        Assert.Null(health.UploadFailures);
+        Assert.Null(health.LastUploadStatus);
+        Assert.Null(health.LastUploadError);
+        Assert.Null(health.SecondsSinceUpload);
     }
 
     [Fact]
