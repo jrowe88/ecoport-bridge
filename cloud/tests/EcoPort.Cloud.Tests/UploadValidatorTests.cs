@@ -20,6 +20,31 @@ public class UploadValidatorTests
     public void ContractExample_IsValid() => Assert.Null(Validate(Example()));
 
     [Fact]
+    public void HealthWithoutUploadOutcomes_Accepted() =>
+        Assert.Null(Validate(Upload(Health(1, "2026-10-09T20:30:00.120Z"))));
+
+    [Fact]
+    public void HealthWithTransportError_Accepted() =>
+        Assert.Null(Validate(Upload(Health(1, "2026-10-09T20:30:00.120Z") with
+        {
+            UploadFailures = 3, LastUploadError = "timeout", SecondsSinceUpload = 600,
+        })));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    [InlineData(600)]
+    public void HealthWithImpossibleUploadStatus_Rejected(int status) =>
+        Assert.NotNull(Validate(Upload(Health(1, "2026-10-09T20:30:00.120Z") with { LastUploadStatus = status })));
+
+    [Fact]
+    public void HealthWithOverlongUploadError_Rejected() =>
+        Assert.NotNull(Validate(Upload(Health(1, "2026-10-09T20:30:00.120Z") with
+        {
+            LastUploadError = new string('x', UploadValidator.MaxUploadErrorLength + 1),
+        })));
+
+    [Fact]
     public void ZeroRecords_Rejected() => Assert.NotNull(Validate(Upload()));
 
     [Fact]

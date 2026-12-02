@@ -8,7 +8,9 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::Value;
 
-use bridge_core::record::{EventKind, Health, HeaterReading, LinkStats, Record, RecordBody};
+use bridge_core::record::{
+    EventKind, Health, HeaterReading, LinkStats, Record, RecordBody, UploadFailure, UploadHealth,
+};
 use bridge_core::sign::sign_request;
 use bridge_core::wire::{upload_body, UploadMeta};
 
@@ -84,12 +86,17 @@ fn upload_body_matches_contract_shape() {
         Record {
             seq: 12,
             uptime_ms: 3_000,
-            body: RecordBody::Health(Health {
+            body: RecordBody::Health(Box::new(Health {
                 rssi_dbm: Some(-58),
                 free_heap_bytes: 182_344,
                 buffer_depth: 4,
                 reset_reason: "PowerOn".into(),
-            }),
+                upload: UploadHealth {
+                    consecutive_failures: 2,
+                    last_failure: Some(UploadFailure::Http(503)),
+                    secs_since_success: Some(150),
+                },
+            })),
         },
     ];
     let meta = UploadMeta {
@@ -128,4 +135,7 @@ fn upload_body_matches_contract_shape() {
     assert_eq!(out[2]["kind"], "health");
     assert_eq!(keys(&out[2]), keys(health));
     assert_eq!(out[2]["rssiDbm"], -58);
+    assert_eq!(out[2]["uploadFailures"], health["uploadFailures"]);
+    assert_eq!(out[2]["lastUploadStatus"], health["lastUploadStatus"]);
+    assert_eq!(out[2]["secondsSinceUpload"], health["secondsSinceUpload"]);
 }

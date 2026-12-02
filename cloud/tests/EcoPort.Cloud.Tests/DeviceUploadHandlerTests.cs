@@ -52,7 +52,7 @@ public class DeviceUploadHandlerTests
     public async Task SigningVectorSignature_IsAccepted()
     {
         // The exact signature the firmware's reference vector produces.
-        var result = await Post(ExampleBody, signature: "qBvw4dYogQ4rhmZl9a3UT7TriIsI+nIaGCSJVPM2nEA=");
+        var result = await Post(ExampleBody, signature: "08hiNWI4srqy+ddWGf/qmCL6Gfj9aErv0HIsTGJnHX0=");
         Assert.Equal(200, result.StatusCode);
     }
 

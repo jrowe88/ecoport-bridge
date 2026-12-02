@@ -77,6 +77,18 @@ public sealed class DeviceEventEntity : EntityBase
     public long? BufferDepth { get; set; }
 
     public string? ResetReason { get; set; }
+
+    /// <summary>Uploads that had failed in a row when the health record was made.</summary>
+    public long? UploadFailures { get; set; }
+
+    /// <summary>HTTP status of the device's most recent failed upload, if the server answered.</summary>
+    public int? LastUploadStatus { get; set; }
+
+    /// <summary>Transport error kind of the device's most recent failed upload, if it got no usable answer.</summary>
+    public string? LastUploadError { get; set; }
+
+    /// <summary>Seconds since the device's last successful upload; null if none since boot.</summary>
+    public long? SecondsSinceUpload { get; set; }
 }
 
 /// <summary><c>CurrentState</c>: latest raw values per device (PK <c>DEVICE</c>, RK device ID).</summary>

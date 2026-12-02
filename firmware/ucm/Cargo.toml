@@ -1,6 +1,6 @@
 [package]
 name = "ucm"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Jim Rowe"]
 edition = "2021"
 description = "EcoPort Bridge UCM firmware for the ESP32-C6 (Rust std on ESP-IDF)"

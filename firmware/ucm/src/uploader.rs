@@ -9,13 +9,15 @@ use std::thread;
 use std::time::Duration;
 
 use bridge_core::buffer::{RecordBuffer, DEFAULT_CAPACITY};
-use bridge_core::record::Record;
+use bridge_core::record::{Record, UploadFailure, UploadHealth};
 use bridge_core::schedule::UploadSchedule;
 use bridge_core::sign::sign_request;
 use bridge_core::time::format_rfc3339_seconds;
 use bridge_core::wire::{parse_upload_response, upload_body, UploadMeta};
 use esp_idf_svc::http::client::{Configuration, EspHttpConnection};
 use esp_idf_svc::http::Method;
+use esp_idf_svc::io::EspIOError;
+use esp_idf_svc::sys::{self, EspError};
 
 use crate::clock;
 use crate::status_led::{LedStatus, StatusLed};
@@ -36,11 +38,24 @@ const LOG_BODY_BYTES: usize = 200;
 /// Stack for the upload thread. TLS handshakes need much more than plain HTTP.
 const TASK_STACK_SIZE: usize = 16 * 1024;
 
+// The buffer is allocated up front for DEFAULT_CAPACITY records (48 KiB at 48 bytes each), so
+// a bigger record shrinks the heap left for TLS. Box anything large, as `Health` is.
+const _: () = assert!(core::mem::size_of::<Record>() <= 48);
+
 /// Records waiting to go, and when to send them. Shared by the sampler, which fills it, and
 /// the uploader, which empties it.
 pub struct Outbox {
     buffer: Mutex<RecordBuffer>,
     schedule: Mutex<UploadSchedule>,
+    outcomes: Mutex<UploadOutcomes>,
+}
+
+/// How uploads have gone since boot, for the health record.
+#[derive(Default)]
+struct UploadOutcomes {
+    consecutive_failures: u32,
+    last_failure: Option<UploadFailure>,
+    last_success_ms: Option<u64>,
 }
 
 impl Outbox {
@@ -48,6 +63,19 @@ impl Outbox {
         Self {
             buffer: Mutex::new(RecordBuffer::new(DEFAULT_CAPACITY)),
             schedule: Mutex::new(UploadSchedule::new(clock::uptime_ms())),
+            outcomes: Mutex::new(UploadOutcomes::default()),
+        }
+    }
+
+    /// How uploads have been going, as of `now_ms` (uptime).
+    pub fn upload_health(&self, now_ms: u64) -> UploadHealth {
+        let outcomes = self.outcomes.lock().unwrap();
+        UploadHealth {
+            consecutive_failures: outcomes.consecutive_failures,
+            last_failure: outcomes.last_failure,
+            secs_since_success: outcomes
+                .last_success_ms
+                .map(|t| u32::try_from(now_ms.saturating_sub(t) / 1000).unwrap_or(u32::MAX)),
         }
     }
 
@@ -154,6 +182,11 @@ fn run(config: &UploaderConfig, outbox: &Outbox, led: &StatusLed) {
                         schedule.request_now();
                     }
                 }
+                {
+                    let mut outcomes = outbox.outcomes.lock().unwrap();
+                    outcomes.consecutive_failures = 0;
+                    outcomes.last_success_ms = Some(clock::uptime_ms());
+                }
                 led.set_status(LedStatus::Connected);
                 log::info!(
                     "Uploaded {} records, ackSeq={ack_seq}, {remaining} waiting",
@@ -166,9 +199,16 @@ fn run(config: &UploaderConfig, outbox: &Outbox, led: &StatusLed) {
                     .lock()
                     .unwrap()
                     .on_failure(clock::uptime_ms(), random_jitter());
+                let failure = classify(&e);
+                let failures = {
+                    let mut outcomes = outbox.outcomes.lock().unwrap();
+                    outcomes.consecutive_failures = outcomes.consecutive_failures.saturating_add(1);
+                    outcomes.last_failure = Some(failure);
+                    outcomes.consecutive_failures
+                };
                 led.set_status(LedStatus::UploadFailing);
                 log::warn!(
-                    "Upload of {} records failed, keeping them: {e:#}",
+                    "Upload of {} records failed ({failure:?}, {failures} in a row), keeping them: {e:#}",
                     batch.len()
                 );
             }
@@ -211,12 +251,72 @@ fn post(config: &UploaderConfig, url: &str, body: &[u8], offset_ms: i64) -> anyh
 
     if status != 200 {
         let shown = &response[..response.len().min(LOG_BODY_BYTES)];
-        anyhow::bail!(
-            "HTTP {status}: {:?}",
-            String::from_utf8_lossy(shown).as_ref()
-        );
+        return Err(HttpStatus {
+            status,
+            body: String::from_utf8_lossy(shown).into_owned(),
+        }
+        .into());
     }
-    Ok(parse_upload_response(&response)?.ack_seq)
+    Ok(parse_upload_response(&response)
+        .map_err(|e| e.context(BadResponse))?
+        .ack_seq)
+}
+
+/// An upload got an HTTP status other than 200, with the start of the response body.
+#[derive(Debug)]
+struct HttpStatus {
+    status: u16,
+    body: String,
+}
+
+impl std::fmt::Display for HttpStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HTTP {}: {:?}", self.status, self.body)
+    }
+}
+
+impl std::error::Error for HttpStatus {}
+
+/// An upload got a 200 whose body isn't a valid response.
+#[derive(Debug)]
+struct BadResponse;
+
+impl std::fmt::Display for BadResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("bad response body")
+    }
+}
+
+/// Why an upload failed, for the health record. The transport kinds are listed in
+/// `contracts/device-v1/README.md`.
+fn classify(error: &anyhow::Error) -> UploadFailure {
+    if let Some(http) = error.downcast_ref::<HttpStatus>() {
+        return UploadFailure::Http(http.status);
+    }
+    if error.downcast_ref::<BadResponse>().is_some() {
+        return UploadFailure::Transport("badResponse");
+    }
+    let code = error
+        .chain()
+        .find_map(|e| {
+            e.downcast_ref::<EspError>()
+                .copied()
+                .or_else(|| e.downcast_ref::<EspIOError>().map(|e| e.0))
+        })
+        .map(|e| e.code());
+    UploadFailure::Transport(match code {
+        Some(sys::ESP_ERR_HTTP_CONNECT | sys::ESP_ERR_HTTP_CONNECTING) => "connect",
+        Some(sys::ESP_ERR_TIMEOUT | sys::ESP_ERR_HTTP_EAGAIN | sys::ESP_ERR_HTTP_READ_TIMEOUT) => {
+            "timeout"
+        }
+        Some(sys::ESP_ERR_HTTP_WRITE_DATA) => "send",
+        Some(
+            sys::ESP_ERR_HTTP_FETCH_HEADER
+            | sys::ESP_ERR_HTTP_CONNECTION_CLOSED
+            | sys::ESP_ERR_HTTP_INCOMPLETE_DATA,
+        ) => "receive",
+        _ => "other",
+    })
 }
 
 /// Reads the whole response body. Responses here are tiny; anything past 4 KiB is dropped.

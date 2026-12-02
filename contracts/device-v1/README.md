@@ -62,7 +62,22 @@ heater reports them) and `link` (`ok`, `retries`, `naks`).
 | `heaterLinkLost` | `{ "error": string }` |
 | `heaterLinkRestored` | `{}` |
 
-`health` adds `rssiDbm` (int or `null`), `freeHeapBytes`, `bufferDepth`, `resetReason`.
+`health` adds `rssiDbm` (int or `null`), `freeHeapBytes`, `bufferDepth`, `resetReason`, and
+how uploads have been going when the record was made. Health records are buffered like any
+other, so ones made during an outage arrive after it and show how it went. The upload fields
+are optional (firmware before 0.2.0 does not send them); when present:
+
+| Field | Type | Notes |
+|---|---|---|
+| `uploadFailures` | u32 | Uploads that failed in a row since the last one that succeeded; `0` if the last one succeeded |
+| `lastUploadStatus` | int or `null` | HTTP status of the most recent failed upload since boot, when the server answered |
+| `lastUploadError` | string or `null` | Why the most recent failed upload since boot got no usable answer (see below); `null` when `lastUploadStatus` is set |
+| `secondsSinceUpload` | u32 or `null` | Seconds since the last successful upload; `null` if none since boot |
+
+`lastUploadError` values: `connect` (DNS, TCP or TLS setup failed), `timeout`, `send`,
+`receive` (no or incomplete response), `badResponse` (`200` with a body that isn't a valid
+response), `other`. Both `lastUploadStatus` and `lastUploadError` are `null` if no upload has
+failed since boot. Uploads not attempted (no Wi-Fi, clock not synced) don't count.
 
 ### Validation (server)
 
@@ -72,6 +87,8 @@ A request is rejected with `400` if any of these fail:
 - `seq` strictly increasing within the request.
 - `kind` is one of the three values; a `sample` has `opState` and `commodity`; an `event` has `type`.
 - Every record has `t`, no more than 5 minutes in the future and no more than 30 days in the past.
+- A `health` record's `lastUploadStatus`, if present, is 100 to 599, and its `lastUploadError`
+  is at most 32 characters.
 - Body `deviceId` equals `X-Device-Id`.
 
 ### Responses

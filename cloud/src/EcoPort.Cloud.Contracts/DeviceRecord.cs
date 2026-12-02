@@ -31,7 +31,12 @@ public sealed record DeviceRecord(
     int? RssiDbm = null,
     uint? FreeHeapBytes = null,
     uint? BufferDepth = null,
-    string? ResetReason = null);
+    string? ResetReason = null,
+    // health, upload outcomes (firmware 0.2.0 and later; absent from older firmware)
+    uint? UploadFailures = null,
+    int? LastUploadStatus = null,
+    string? LastUploadError = null,
+    uint? SecondsSinceUpload = null);
 
 /// <summary>CTA-2045 Commodity Read values, raw as the heater reports them.</summary>
 public sealed record CommodityDto(

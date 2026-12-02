@@ -87,6 +87,7 @@ fn run(
                 free_heap_bytes: unsafe { esp_idf_svc::sys::esp_get_free_heap_size() },
                 buffer_depth: outbox.depth() as u32,
                 reset_reason: reset_reason.clone(),
+                upload: outbox.upload_health(now),
             };
             match health.rssi_dbm {
                 Some(rssi) => log::info!(

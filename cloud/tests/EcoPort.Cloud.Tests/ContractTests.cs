@@ -48,6 +48,10 @@ public class ContractTests
         var health = req.Records.Single(r => r.Kind == "health");
         Assert.Equal(-58, health.RssiDbm);
         Assert.Equal(182344u, health.FreeHeapBytes);
+        Assert.Equal(2u, health.UploadFailures);
+        Assert.Equal(503, health.LastUploadStatus);
+        Assert.Null(health.LastUploadError);
+        Assert.Equal(150u, health.SecondsSinceUpload);
     }
 
     [Fact]

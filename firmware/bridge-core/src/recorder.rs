@@ -72,7 +72,7 @@ impl Recorder {
     }
 
     pub fn health(&mut self, health: Health, uptime_ms: u64) -> Record {
-        self.record(RecordBody::Health(health), uptime_ms)
+        self.record(RecordBody::Health(Box::new(health)), uptime_ms)
     }
 
     fn record(&mut self, body: RecordBody, uptime_ms: u64) -> Record {
@@ -213,6 +213,7 @@ mod tests {
                 free_heap_bytes: 0,
                 buffer_depth: 0,
                 reset_reason: String::new(),
+                upload: Default::default(),
             },
             5,
         ));
