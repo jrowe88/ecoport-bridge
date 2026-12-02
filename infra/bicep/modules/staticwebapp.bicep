@@ -20,6 +20,9 @@ param tags object = {}
 param storageAccountName string
 param appInsightsName string
 
+@description('Custom hostnames (subdomains only). Each needs a CNAME to the default hostname before deploying; Azure validates it and issues a free managed certificate.')
+param customDomains array = []
+
 @description('Expiry of the User API\'s read-only table SAS. Defaults to one year from deployment.')
 param tableSasExpiry string = dateTimeAdd(utcNow(), 'P1Y')
 
@@ -64,6 +67,17 @@ resource appSettings 'Microsoft.Web/staticSites/config@2025-03-01' = {
     APPLICATIONINSIGHTS_CONNECTION_STRING: appInsights.properties.ConnectionString
   }
 }
+
+// Bare (apex) domains need TXT validation and an ALIAS record, which GoDaddy
+// DNS cannot do; the apex is forwarded to www by the registrar instead.
+@batchSize(1)
+resource domain 'Microsoft.Web/staticSites/customDomains@2025-03-01' = [for hostname in customDomains: {
+  parent: swa
+  name: hostname
+  properties: {
+    validationMethod: 'cname-delegation'
+  }
+}]
 
 output name string = swa.name
 output defaultHostName string = swa.properties.defaultHostname

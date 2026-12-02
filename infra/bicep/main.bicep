@@ -22,6 +22,9 @@ param location string = resourceGroup().location
 ])
 param swaLocation string = 'centralus'
 
+@description('Custom hostnames for the Static Web App; each must already CNAME to its default hostname.')
+param swaCustomDomains array = []
+
 @description('Entra object id of the owner; gets Key Vault Secrets Officer and Storage Table Data Contributor.')
 param adminPrincipalId string
 
@@ -105,6 +108,7 @@ module staticWebApp 'modules/staticwebapp.bicep' = {
   params: {
     name: names.staticWebApp
     location: swaLocation
+    customDomains: swaCustomDomains
     tags: tags
     storageAccountName: storage.outputs.name
     appInsightsName: monitoring.outputs.appInsightsName

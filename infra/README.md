@@ -43,7 +43,7 @@ One resource group (default `rg-ecoport-dev`) containing:
 | Key Vault `kv-ecoport-dev-<suffix>` | Standard | RBAC mode, soft delete 7 days, purge protection off |
 | Function App plan `asp-ecoport-dev` | Flex Consumption `FC1` | Instance memory 512 MB, maximum instance count 1, no always-ready instances (so the free grant applies) |
 | Function App `func-ecoport-dev-<suffix>` | Linux, `dotnet-isolated` 10.0 | System-assigned identity; HTTPS only; FTP and SCM basic-auth publishing off; deployment package in the `deployments` container read with the system identity |
-| Static Web App `swa-ecoport-dev-<suffix>` | Free | In `swaLocation` (default `centralus`); app settings `Storage__ConnectionString`, `APPLICATIONINSIGHTS_CONNECTION_STRING` |
+| Static Web App `swa-ecoport-dev-<suffix>` | Free | In `swaLocation` (default `centralus`); app settings `Storage__ConnectionString`, `APPLICATIONINSIGHTS_CONNECTION_STRING`; custom domains from `swaCustomDomains` (dev: `www.eco-bridge.app`, see [Custom domain](#custom-domain)) |
 | Budget `budget-ecoport-dev` | Resource-group scope | USD 5/month; e-mail at 80 % actual and 100 % forecast |
 
 Role assignments:
@@ -132,7 +132,32 @@ Prerequisites: Azure CLI (logged in to the personal subscription), PowerShell
 
    Open the returned invitation URL and sign in with that account. Use
    `--authentication-provider AAD --user-details <email>` for a Microsoft
-   account.
+   account. To have the invitation land on the custom domain, pass
+   `--domain www.eco-bridge.app` instead.
+
+## Custom domain
+
+The dashboard is served at `https://www.eco-bridge.app`. DNS is at GoDaddy
+(the registrar):
+
+- `www` is a CNAME to the SWA default hostname. The CNAME must exist before
+  `swaCustomDomains` is deployed; Azure validates it and issues a free managed
+  certificate (a few minutes).
+- The bare domain `eco-bridge.app` uses GoDaddy forwarding: permanent (301) to
+  `https://www.eco-bridge.app`, no masking. GoDaddy serves its own
+  certificate for it. The SWA itself is not bound to the bare domain, because
+  that needs an ALIAS record, which GoDaddy DNS does not offer.
+
+`.app` is on the browsers' HSTS preload list, so every hostname must serve
+valid HTTPS. Check both:
+
+```powershell
+curl.exe -sI https://eco-bridge.app       # 301, Location: https://www.eco-bridge.app/
+curl.exe -sI https://www.eco-bridge.app   # 302 to /login.html, valid certificate
+```
+
+The device API keeps its `*.azurewebsites.net` hostname; moving it would mean a
+firmware change.
 
 ## Offline checks
 

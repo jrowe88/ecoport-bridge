@@ -6,6 +6,7 @@ using 'main.bicep'
 
 param env = 'dev'
 param swaLocation = 'centralus'
+param swaCustomDomains = ['www.eco-bridge.app']
 param adminPrincipalId = readEnvironmentVariable('ECOPORT_ADMIN_PRINCIPAL_ID', '')
 param budgetEmail = readEnvironmentVariable('ECOPORT_BUDGET_EMAIL', '')
 param budgetStartDate = readEnvironmentVariable('ECOPORT_BUDGET_START_DATE', '')
