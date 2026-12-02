@@ -36,6 +36,20 @@ public sealed class EcoPortApiClient(HttpClient http, NavigationManager? navigat
         return await GetJsonAsync<List<TelemetryPointDto>>(url, ct) ?? [];
     }
 
+    public async Task<IReadOnlyList<HourlyRollupDto>> GetHourlyAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        var url = $"api/devices/{Uri.EscapeDataString(deviceId)}/hourly?from={Iso(from)}&to={Iso(to)}";
+        return await GetJsonAsync<List<HourlyRollupDto>>(url, ct) ?? [];
+    }
+
+    public async Task<IReadOnlyList<DeviceEventDto>> GetEventsAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        var url = $"api/devices/{Uri.EscapeDataString(deviceId)}/events?from={Iso(from)}&to={Iso(to)}";
+        return await GetJsonAsync<List<DeviceEventDto>>(url, ct) ?? [];
+    }
+
     private async Task<T?> GetJsonAsync<T>(string url, CancellationToken ct)
     {
         using var response = await http.GetAsync(url, ct);

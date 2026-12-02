@@ -108,7 +108,7 @@ public class RecordIngestorTests
             .ToArray();
         await _ingestor.IngestAsync(Upload(records), start.AddMinutes(30), CancellationToken.None);
 
-        var batch = Assert.Single(_store.Batches);
+        var batch = Assert.Single(_store.Batches, b => b.Table == TableNames.Telemetry);
         Assert.Equal(100, batch.Count);
     }
 

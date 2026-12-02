@@ -115,6 +115,24 @@ public sealed class DevicePageTests : BunitContext
     }
 
     [Fact]
+    public void BackButton_LinksToTheDeviceList()
+    {
+        var cut = RenderDevice(State());
+
+        cut.WaitForAssertion(() => Assert.Equal("/", cut.Find("a[data-testid=back]").GetAttribute("href")));
+    }
+
+    [Fact]
+    public void SetTemperature_IsAPlaceholderForNow()
+    {
+        var cut = RenderDevice(State());
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("—", cut.Find("[data-testid=set-temperature]").TextContent.Trim()));
+        Assert.Contains("not reported yet", cut.Markup);
+    }
+
+    [Fact]
     public void Power_RendersWatts()
     {
         var cut = RenderDevice(State());
@@ -141,11 +159,11 @@ public sealed class DevicePageTests : BunitContext
 
         var cut = RenderDevice(State());
 
-        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid=power-chart] svg")));
-        Assert.NotEmpty(cut.FindAll("[data-testid=energy-chart] svg"));
+        cut.WaitForAssertion(() => cut.Find("[data-testid=power-chart]"));
+        Assert.NotNull(cut.Find("[data-testid=energy-chart]").GetAttribute("aria-label"));
         Assert.Empty(cut.FindAll("[data-testid=no-telemetry]"));
-        Assert.Contains("Power (W)", cut.Markup);
-        Assert.Contains("Stored energy (%)", cut.Markup);
+        Assert.Contains("Power", cut.Markup);
+        Assert.Contains("Stored energy", cut.Markup);
     }
 
     [Fact]
@@ -156,6 +174,97 @@ public sealed class DevicePageTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("[data-testid=no-telemetry]"));
         Assert.Empty(cut.FindAll("[data-testid=power-chart]"));
     }
+
+    [Fact]
+    public void History_IsRequestedOnce_ForTheLastMonth_ThenEveryFiveMinutes()
+    {
+        var cut = RenderDevice(State());
+        cut.WaitForAssertion(() => Assert.Single(_api.HourlyRequests));
+        Assert.Equal(Device.HistoryLoadRange, _api.HourlyRequests[0].To - _api.HourlyRequests[0].From);
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+        cut.WaitForAssertion(() => Assert.Equal(2, _api.TelemetryRequests.Count));
+        Assert.Single(_api.HourlyRequests);
+
+        _time.Advance(TimeSpan.FromMinutes(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, _api.HourlyRequests.Count));
+    }
+
+    [Fact]
+    public void Tabs_ShowOneSectionAtATime()
+    {
+        _api.Hourly.AddRange([Hourly(Now.AddHours(-3)), Hourly(Now.AddHours(-2))]);
+        _api.Events.Add(new DeviceEventDto(Now.AddHours(-2), "heaterLinkLost", "b1", null));
+        var cut = RenderDevice(State());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-telemetry]"));
+        Assert.Empty(cut.FindAll("[data-testid=daily]"));
+        Assert.Empty(cut.FindAll("[data-testid=diagnostics]"));
+
+        SelectTab(cut, Device.DailyTab);
+        cut.WaitForAssertion(() => cut.Find("[data-testid=daily-energy-chart]"));
+        Assert.NotNull(cut.Find("[data-testid=daily-heating-chart]"));
+        Assert.Contains("0.5 kWh", cut.Find("[data-testid=daily-summary]").TextContent);
+        Assert.Empty(cut.FindAll("[data-testid=range]"));
+        Assert.Empty(cut.FindAll("[data-testid=power-chart]"));
+
+        SelectTab(cut, Device.DiagnosticsTab);
+        cut.WaitForAssertion(() => cut.Find("[data-testid=wifi-chart]"));
+        Assert.NotNull(cut.Find("[data-testid=buffer-chart]"));
+        Assert.NotNull(cut.Find("[data-testid=range]"));
+        Assert.Contains("Heater link lost", cut.Find("[data-testid=events-table]").TextContent);
+    }
+
+    [Fact]
+    public void NoHourly_ShowsEmptyMessages()
+    {
+        var cut = RenderDevice(State());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-telemetry]"));
+
+        SelectTab(cut, Device.DailyTab);
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-daily]"));
+
+        SelectTab(cut, Device.DiagnosticsTab);
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-diagnostics]"));
+    }
+
+    [Fact]
+    public void WeekRange_ShowsEnergyPerHour_AndAppliesToDiagnostics()
+    {
+        _api.Hourly.Add(Hourly(Now.AddDays(-3)));
+        var cut = RenderDevice(State());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-telemetry]"));
+
+        cut.FindAll("[data-testid=range] .mud-toggle-item")[1].Click();
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("Energy used per hour", cut.Find("[data-testid=power-chart]").GetAttribute("aria-label")));
+        SelectTab(cut, Device.DiagnosticsTab);
+        cut.WaitForAssertion(() => Assert.Contains("last 7 days", cut.Find("[data-testid=diagnostics]").TextContent));
+    }
+
+    [Fact]
+    public void MonthRange_ShowsEnergyPerDay()
+    {
+        _api.Hourly.Add(Hourly(Now.AddDays(-3)));
+        var cut = RenderDevice(State());
+        cut.WaitForAssertion(() => cut.Find("[data-testid=no-telemetry]"));
+
+        cut.FindAll("[data-testid=range] .mud-toggle-item")[2].Click();
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal("Energy used per day", cut.Find("[data-testid=power-chart]").GetAttribute("aria-label")));
+        Assert.Contains("Energy per day", cut.Markup);
+    }
+
+    private static void SelectTab(IRenderedComponent<Device> cut, int index) =>
+        cut.FindAll("[data-testid=history-tabs] .mud-tab")[index].Click();
+
+    private static HourlyRollupDto Hourly(DateTimeOffset t) => new(
+        new DateTimeOffset(t.Year, t.Month, t.Day, t.Hour, 0, 0, TimeSpan.Zero),
+        SampleCount: 240, CoveredSeconds: 3600, EnergyWh: 250, HeatingSeconds: 3600, MeanW: 250, MaxW: 286,
+        StoredEnergyPercentMean: 80, StoredEnergyPercentMin: 79, StoredEnergyPercentMax: 81, PresentEnergyTakeWh: 2400,
+        HealthCount: 12, RssiMeanDbm: -40, RssiMinDbm: -45, BufferDepthMax: 3, FreeHeapMinBytes: 200_000,
+        EventCount: 0, Boots: 0, HeaterLinkLost: 0, Simulated: false);
 
     [Fact]
     public void Refreshes_Every30Seconds()

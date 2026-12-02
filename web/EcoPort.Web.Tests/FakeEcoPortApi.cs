@@ -9,7 +9,10 @@ internal sealed class FakeEcoPortApi : IEcoPortApi
     public List<DeviceSummaryDto> Devices { get; } = [];
     public Dictionary<string, DeviceStateDto> States { get; } = [];
     public List<TelemetryPointDto> Telemetry { get; } = [];
+    public List<HourlyRollupDto> Hourly { get; } = [];
+    public List<DeviceEventDto> Events { get; } = [];
     public Exception? Failure { get; set; }
+    public List<(string DeviceId, DateTimeOffset From, DateTimeOffset To)> HourlyRequests { get; } = [];
     public List<(string DeviceId, DateTimeOffset From, DateTimeOffset To)> TelemetryRequests { get; } = [];
 
     public Task<IReadOnlyList<DeviceSummaryDto>> GetDevicesAsync(CancellationToken ct = default)
@@ -30,6 +33,21 @@ internal sealed class FakeEcoPortApi : IEcoPortApi
         ThrowIfFailing();
         TelemetryRequests.Add((deviceId, from, to));
         return Task.FromResult<IReadOnlyList<TelemetryPointDto>>(Telemetry.ToList());
+    }
+
+    public Task<IReadOnlyList<HourlyRollupDto>> GetHourlyAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        ThrowIfFailing();
+        HourlyRequests.Add((deviceId, from, to));
+        return Task.FromResult<IReadOnlyList<HourlyRollupDto>>(Hourly.ToList());
+    }
+
+    public Task<IReadOnlyList<DeviceEventDto>> GetEventsAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct = default)
+    {
+        ThrowIfFailing();
+        return Task.FromResult<IReadOnlyList<DeviceEventDto>>(Events.ToList());
     }
 
     private void ThrowIfFailing()

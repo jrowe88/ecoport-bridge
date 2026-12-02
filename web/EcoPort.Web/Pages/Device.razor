@@ -1,5 +1,5 @@
 @page "/devices/{DeviceId}"
-@using MudBlazor.Charts
+@using System.Globalization
 @implements IDisposable
 @inject IEcoPortApi Api
 @inject TimeProvider Time
@@ -7,7 +7,7 @@
 <PageTitle>@DeviceId · EcoBridge</PageTitle>
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-4">
-    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="" aria-label="All devices" title="All devices" />
+    <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="/" aria-label="All devices" title="All devices" data-testid="back" />
     <MudText Typo="Typo.h5">@DeviceId</MudText>
     @if (_state is not null)
     {
@@ -37,64 +37,221 @@
 }
 else if (_state is { } s)
 {
+    <div class="stat-cards mb-4">
+        <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
+            <MudText Typo="Typo.overline">Power</MudText>
+            <MudText Typo="Typo.h5" data-testid="power">@Display.Watts(s.ElectricityRateW)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">electricity rate</MudText>
+        </MudPaper>
+        <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
+            <MudText Typo="Typo.overline">Stored energy</MudText>
+            <MudText Typo="Typo.h5" data-testid="stored-energy">@Display.Percent(s.StoredEnergyPercent)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                @(s.StoredEnergyPercent is null ? "vacation or no data" : "of tank capacity")
+            </MudText>
+        </MudPaper>
+        <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
+            <MudText Typo="Typo.overline">Set temperature</MudText>
+            <MudText Typo="Typo.h5" data-testid="set-temperature">@Display.Dash</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">not reported yet</MudText>
+        </MudPaper>
+        <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
+            <MudText Typo="Typo.overline">Operating state</MudText>
+            <MudText Typo="Typo.h5" data-testid="opstate">@Display.OpState(s.OpState)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">sample @Display.LocalTime(s.SampleTime)</MudText>
+        </MudPaper>
+        <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
+            <MudText Typo="Typo.overline">Last seen</MudText>
+            <MudText Typo="Typo.h5" data-testid="last-seen">@Display.Ago(s.LastSeen, Time.GetUtcNow())</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Display.LocalTime(s.LastSeen) · @s.Connectivity</MudText>
+        </MudPaper>
+    </div>
+
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+        <MudTabs @bind-ActivePanelIndex="_tab" Elevation="0" ApplyEffectsToContainer="true" Rounded="true"
+                 Color="Color.Transparent" SliderColor="Color.Primary" KeepPanelsAlive="false" data-testid="history-tabs">
+            <MudTabPanel Text="Usage" />
+            <MudTabPanel Text="Daily totals" />
+            <MudTabPanel Text="Diagnostics" />
+        </MudTabs>
+        @if (_tab != DailyTab)
+        {
+            <MudToggleGroup T="HistoryRange" Value="_range" ValueChanged="SetRangeAsync" Size="Size.Small"
+                            Color="Color.Primary" SelectionMode="SelectionMode.SingleSelection" data-testid="range">
+                <MudToggleItem Value="HistoryRange.Day" Text="24 h" />
+                <MudToggleItem Value="HistoryRange.Week" Text="7 days" />
+                <MudToggleItem Value="HistoryRange.Month" Text="30 days" />
+            </MudToggleGroup>
+        }
+    </MudStack>
+    <MudDivider Class="mb-4" />
+
+    @if (_tab == UsageTab)
+    {
     <MudGrid Spacing="3" Class="mb-4">
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" lg="6">
             <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
-                <MudText Typo="Typo.overline">Power</MudText>
-                <MudText Typo="Typo.h4" data-testid="power">@Display.Watts(s.ElectricityRateW)</MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">electricity rate</MudText>
+                @if (_range == HistoryRange.Day)
+                {
+                    <MudText Typo="Typo.subtitle1">Power</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Shaded while the heater runs · dashed lines: B bridge restarted, ! heater link lost</MudText>
+                }
+                else if (_range == HistoryRange.Week)
+                {
+                    <MudText Typo="Typo.subtitle1">Energy per hour</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Electricity used each hour · dashed lines: B bridge restarted, ! heater link lost</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.subtitle1">Energy per day</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Electricity used each local day · faded bars have data for under 90% of the day</MudText>
+                }
+                @if (_powerChart is null)
+                {
+                    <MudText Class="mud-text-secondary my-4" data-testid="no-telemetry">No data in this period.</MudText>
+                }
+                else
+                {
+                    <EChart Spec="_powerChart" Label="@PowerChartLabel" TestId="power-chart" />
+                }
             </MudPaper>
         </MudItem>
-        <MudItem xs="12" sm="6" md="3">
+        <MudItem xs="12" lg="6">
             <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
-                <MudText Typo="Typo.overline">Stored energy</MudText>
-                <MudText Typo="Typo.h4" data-testid="stored-energy">@Display.Percent(s.StoredEnergyPercent)</MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                    @(s.StoredEnergyPercent is null ? "vacation or no data" : "of tank capacity")
-                </MudText>
-            </MudPaper>
-        </MudItem>
-        <MudItem xs="12" sm="6" md="3">
-            <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
-                <MudText Typo="Typo.overline">Operating state</MudText>
-                <MudText Typo="Typo.h4" data-testid="opstate">@Display.OpState(s.OpState)</MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">sample @Display.LocalTime(s.SampleTime)</MudText>
-            </MudPaper>
-        </MudItem>
-        <MudItem xs="12" sm="6" md="3">
-            <MudPaper Elevation="1" Class="pa-4" Style="height: 100%">
-                <MudText Typo="Typo.overline">Last seen</MudText>
-                <MudText Typo="Typo.h4" data-testid="last-seen">@Display.Ago(s.LastSeen, Time.GetUtcNow())</MudText>
-                <MudText Typo="Typo.caption" Class="mud-text-secondary">@Display.LocalTime(s.LastSeen) · @s.Connectivity</MudText>
+                <MudText Typo="Typo.subtitle1">Stored energy</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Share of tank capacity · hover for the energy needed to reheat</MudText>
+                @if (_storedChart is null)
+                {
+                    <MudText Class="mud-text-secondary my-4">No stored-energy data in this period.</MudText>
+                }
+                else
+                {
+                    <EChart Spec="_storedChart" Label="Stored energy, percent of capacity" TestId="energy-chart" />
+                }
             </MudPaper>
         </MudItem>
     </MudGrid>
+    }
+    else if (_tab == DailyTab)
+    {
+            <MudPaper Elevation="1" Class="pa-4 mb-4" data-testid="daily">
+                <MudStack Row="true" AlignItems="AlignItems.Baseline" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.subtitle1">Daily totals · last @DailyDays days</MudText>
+                    @if (_days.Count > 0)
+                    {
+                        <MudText Typo="Typo.body2" data-testid="daily-summary">
+                            @string.Create(CultureInfo.CurrentCulture, $"{_days.Sum(d => d.Kwh):N1} kWh · {_days.Sum(d => d.HeatingHours):N0} h heating · {_days.Count(d => !d.Partial)} full days of data")
+                        </MudText>
+                    }
+                </MudStack>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Local days · faded bars have data for under 90% of the day (outage, device off, or today so far)</MudText>
+                @if (_dailyEnergyChart is null)
+                {
+                    <MudText Class="mud-text-secondary my-4" data-testid="no-daily">No hourly summaries yet.</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">Energy used</MudText>
+                    <EChart Spec="_dailyEnergyChart" Label="Energy used per day" Height="200px" TestId="daily-energy-chart" />
+                    <MudText Typo="Typo.subtitle2" Class="mt-3">Heater running time</MudText>
+                    <EChart Spec="_dailyHeatingChart!" Label="Hours the heater ran per day" Height="160px" TestId="daily-heating-chart" />
+                    <MudExpansionPanels Elevation="0" Class="mt-2">
+                        <MudExpansionPanel Text="Show as a table">
+                            <MudSimpleTable Dense="true" Hover="true" data-testid="daily-table">
+                                <thead><tr><th>Day</th><th style="text-align:right">Energy</th><th style="text-align:right">Heating</th><th style="text-align:right">Data</th></tr></thead>
+                                <tbody>
+                                    @foreach (var d in _days.AsEnumerable().Reverse())
+                                    {
+                                        <tr>
+                                            <td>@d.Day.ToString("ddd d MMM", CultureInfo.CurrentCulture)</td>
+                                            <td style="text-align:right">@d.Kwh.ToString("N2", CultureInfo.CurrentCulture) kWh</td>
+                                            <td style="text-align:right">@d.HeatingHours.ToString("N1", CultureInfo.CurrentCulture) h</td>
+                                            <td style="text-align:right">@d.Coverage.ToString("P0", CultureInfo.CurrentCulture)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </MudSimpleTable>
+                        </MudExpansionPanel>
+                    </MudExpansionPanels>
+                }
+            </MudPaper>
+    }
+    else
+    {
+            <MudPaper Elevation="1" Class="pa-4 mb-4" data-testid="diagnostics">
+                <MudText Typo="Typo.subtitle1">Diagnostics</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">Per hour, from the bridge's 5-minute health reports · @RangeText</MudText>
+                @if (_wifiChart is null)
+                {
+                    <MudText Class="mud-text-secondary my-4" data-testid="no-diagnostics">No health reports in this period.</MudText>
+                }
+                else
+                {
+                    <MudGrid Spacing="2" Class="mt-1">
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2">Wi-Fi signal</MudText>
+                            <EChart Spec="_wifiChart" Label="Wi-Fi signal strength" Height="180px" TestId="wifi-chart" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2">Upload buffer (records waiting)</MudText>
+                            <EChart Spec="_bufferChart!" Label="Records waiting to upload" Height="180px" TestId="buffer-chart" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2">Free memory (lowest)</MudText>
+                            <EChart Spec="_memoryChart!" Label="Lowest free memory" Height="180px" TestId="memory-chart" />
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText Typo="Typo.subtitle2">Data coverage</MudText>
+                            <EChart Spec="_coverageChart!" Label="Share of each hour with samples" Height="180px" TestId="coverage-chart" />
+                        </MudItem>
+                    </MudGrid>
+                }
 
-    <MudPaper Elevation="1" Class="pa-4">
-        <MudText Typo="Typo.h6">Last 24 hours</MudText>
-        @if (_powerSeries.Count == 0)
-        {
-            <MudText Class="mud-text-secondary my-4" data-testid="no-telemetry">No telemetry in the last 24 hours.</MudText>
-        }
-        else
-        {
-            <MudText Typo="Typo.subtitle2" Class="mt-4">Power (W)</MudText>
-            <div data-testid="power-chart">
-                <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="_powerSeries"
-                          ChartOptions="_powerOptions" Width="100%" Height="260px" />
-            </div>
-            <MudText Typo="Typo.subtitle2" Class="mt-4">Stored energy (%)</MudText>
-            <div data-testid="energy-chart">
-                <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="_energySeries"
-                          ChartOptions="_energyOptions" Width="100%" Height="260px" />
-            </div>
-        }
-    </MudPaper>
+                <MudText Typo="Typo.subtitle2" Class="mt-4">Recent events</MudText>
+                @if (_events.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No events in the last month.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Hover="true" data-testid="events-table">
+                        <thead><tr><th>When</th><th>Event</th><th>Details</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in _events.AsEnumerable().Reverse().Take(RecentEvents))
+                            {
+                                <tr>
+                                    <td style="white-space:nowrap">@Display.LocalTime(e.T)</td>
+                                    <td>@Display.EventName(e.Type)</td>
+                                    <td class="mud-text-secondary">@Display.EventDetails(e)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+    }
 }
 
 @code {
-    /// <summary>How often the page re-reads state and telemetry.</summary>
+    /// <summary>How often the page re-reads state and the last 24 h of telemetry.</summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>How often hourly summaries and events are re-read (the rollup timer runs every 5 min).</summary>
+    public static readonly TimeSpan HistoryRefreshInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>Hourly summaries and events are loaded for this long, covering every view.</summary>
+    public static readonly TimeSpan HistoryLoadRange = TimeSpan.FromDays(32);
+
+    public const int DailyDays = 30;
+    private const int RecentEvents = 15;
+
+    public enum HistoryRange { Day, Week, Month }
+
+    public const int UsageTab = 0;
+    public const int DailyTab = 1;
+    public const int DiagnosticsTab = 2;
+
+    private int _tab = UsageTab;
 
     [Parameter] public string DeviceId { get; set; } = "";
 
@@ -105,24 +262,35 @@ else if (_state is { } s)
     private bool _loading = true;
     private string? _error;
     private string? _loadedDeviceId;
+    private DateTimeOffset? _historyLoadedAt;
 
-    private List<ChartSeries<double>> _powerSeries = [];
-    private List<ChartSeries<double>> _energySeries = [];
+    private HistoryRange _range = HistoryRange.Day;
+    private IReadOnlyList<TelemetryPointDto> _telemetry = [];
+    private IReadOnlyList<HourlyRollupDto> _hourly = [];
+    private IReadOnlyList<DeviceEventDto> _events = [];
+    private IReadOnlyList<DayTotal> _days = [];
 
-    private readonly TimeSeriesChartOptions _powerOptions = MakeChartOptions("N0");
-    private readonly TimeSeriesChartOptions _energyOptions = MakeChartOptions("0");
+    private ChartSpec? _powerChart;
+    private ChartSpec? _storedChart;
+    private ChartSpec? _dailyEnergyChart;
+    private ChartSpec? _dailyHeatingChart;
+    private ChartSpec? _wifiChart;
+    private ChartSpec? _bufferChart;
+    private ChartSpec? _memoryChart;
+    private ChartSpec? _coverageChart;
 
-    private static TimeSeriesChartOptions MakeChartOptions(string yFormat) => new()
+    private string PowerChartLabel => _range switch
     {
-        TimeLabelSpacing = TimeSpan.FromHours(3),
-        TimeLabelFormat = "HH:mm",
-        TooltipTimeLabelFormat = "ddd HH:mm",
-        YAxisFormat = yFormat,
-        YAxisRequireZeroPoint = true,
-        ShowDataMarkers = false,
-        ShowLegend = false,
-        LineStrokeWidth = 2,
-        XAxisLines = false,
+        HistoryRange.Day => "Power over the last 24 hours",
+        HistoryRange.Week => "Energy used per hour",
+        _ => "Energy used per day",
+    };
+
+    private string RangeText => _range switch
+    {
+        HistoryRange.Day => "last 24 hours",
+        HistoryRange.Week => "last 7 days",
+        _ => "last 30 days",
     };
 
     protected override void OnInitialized()
@@ -139,11 +307,21 @@ else if (_state is { } s)
             _state = null;
             _notFound = false;
             _error = null;
-            _powerSeries = [];
-            _energySeries = [];
+            _telemetry = [];
+            _hourly = [];
+            _events = [];
+            _historyLoadedAt = null;
+            BuildCharts();
             _loading = true;
             await LoadAsync();
         }
+    }
+
+    private async Task SetRangeAsync(HistoryRange range)
+    {
+        _range = range;
+        BuildCharts();
+        await Task.CompletedTask;
     }
 
     private async Task RefreshLoopAsync(PeriodicTimer timer, CancellationToken ct)
@@ -183,7 +361,15 @@ else if (_state is { } s)
             // Whole seconds, so the range is exactly 24 h after the client formats it.
             var now = Time.GetUtcNow();
             var to = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
-            var points = await Api.GetTelemetryAsync(deviceId, to.AddHours(-24), to, ct);
+            var telemetry = await Api.GetTelemetryAsync(deviceId, to.AddHours(-24), to, ct);
+
+            IReadOnlyList<HourlyRollupDto>? hourly = null;
+            IReadOnlyList<DeviceEventDto>? events = null;
+            if (_historyLoadedAt is not { } loadedAt || now - loadedAt >= HistoryRefreshInterval)
+            {
+                hourly = await Api.GetHourlyAsync(deviceId, to - HistoryLoadRange, to, ct);
+                events = await Api.GetEventsAsync(deviceId, to - HistoryLoadRange, to, ct);
+            }
 
             if (deviceId != DeviceId)
             {
@@ -193,7 +379,15 @@ else if (_state is { } s)
             _state = state;
             _notFound = false;
             _error = null;
-            BuildSeries(points);
+            _telemetry = telemetry;
+            if (hourly is not null)
+            {
+                _hourly = hourly;
+                _events = events!;
+                _historyLoadedAt = now;
+            }
+
+            BuildCharts();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -205,36 +399,43 @@ else if (_state is { } s)
         }
     }
 
-    private void BuildSeries(IReadOnlyList<TelemetryPointDto> points)
+    /// <summary>New spec objects only here, so charts redraw after a load or a range change, not on every render.</summary>
+    private void BuildCharts()
     {
-        if (points.Count == 0)
+        var now = Time.GetUtcNow();
+        var zone = Time.LocalTimeZone;
+        var from = now - (_range switch
         {
-            _powerSeries = [];
-            _energySeries = [];
-            return;
+            HistoryRange.Day => TimeSpan.FromHours(24),
+            HistoryRange.Week => TimeSpan.FromDays(7),
+            _ => TimeSpan.FromDays(30),
+        });
+        var hourlyInRange = _hourly.Where(h => h.HourStart.AddHours(1) > from).ToList();
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        _days = _hourly.Count == 0 ? [] : ChartData.DailyTotals(_hourly, zone, today, DailyDays);
+
+        if (_range == HistoryRange.Day)
+        {
+            _powerChart = _telemetry.Count == 0 ? null : ChartData.Power(_telemetry, _events, from, now);
+            _storedChart = _telemetry.Any(p => p.StoredEnergyPercent is not null) ? ChartData.StoredEnergy(_telemetry, from, now) : null;
         }
+        else
+        {
+            // A week of hourly bars still reads; a month of them is noise, so 30 days shows one bar per local day.
+            _powerChart = !hourlyInRange.Any(h => h.SampleCount > 0) ? null
+                : _range == HistoryRange.Week ? ChartData.EnergyPerHour(_hourly, _events, from, now)
+                : ChartData.DailyEnergy(_days, zone);
+            _storedChart = hourlyInRange.Any(h => h.StoredEnergyPercentMean is not null) ? ChartData.StoredEnergy(_hourly, from, now) : null;
+        }
+        _dailyEnergyChart = _days.Count == 0 ? null : ChartData.DailyEnergy(_days, zone);
+        _dailyHeatingChart = _days.Count == 0 ? null : ChartData.DailyHeating(_days, zone);
 
-        _powerSeries =
-        [
-            new ChartSeries<double>
-            {
-                Name = "Power (W)",
-                Data = points.Select(p => new TimeValue<double>(p.T.LocalDateTime, p.ElectricityRateW)).ToArray(),
-            },
-        ];
-
-        // Points without a stored-energy value (vacation, no capacity) are left out rather than drawn as 0.
-        _energySeries =
-        [
-            new ChartSeries<double>
-            {
-                Name = "Stored energy (%)",
-                Data = points
-                    .Where(p => p.StoredEnergyPercent is not null)
-                    .Select(p => new TimeValue<double>(p.T.LocalDateTime, p.StoredEnergyPercent!.Value))
-                    .ToArray(),
-            },
-        ];
+        var hasHealth = hourlyInRange.Any(h => h.HealthCount > 0);
+        _wifiChart = hasHealth ? ChartData.WifiSignal(_hourly, from, now) : null;
+        _bufferChart = hasHealth ? ChartData.BufferDepth(_hourly, from, now) : null;
+        _memoryChart = hasHealth ? ChartData.FreeMemory(_hourly, from, now) : null;
+        _coverageChart = hasHealth ? ChartData.Coverage(_hourly, from, now) : null;
     }
 
     public void Dispose()

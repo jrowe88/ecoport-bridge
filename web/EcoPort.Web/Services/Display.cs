@@ -60,6 +60,38 @@ public static class Display
         _ => ex.Message,
     };
 
+    /// <summary>A readable name for a device event type.</summary>
+    public static string EventName(string? type) => type switch
+    {
+        "boot" => "Bridge started",
+        "opStateChanged" => "Heater state changed",
+        "heaterLinkLost" => "Heater link lost",
+        "heaterLinkRestored" => "Heater link restored",
+        "timeSynced" => "Clock synchronised",
+        null or "" => Dash,
+        _ => type,
+    };
+
+    /// <summary>The interesting part of an event's data: state changes as "Idle → Running", otherwise its fields.</summary>
+    public static string EventDetails(EcoPort.Cloud.Contracts.DeviceEventDto e)
+    {
+        if (e.Data is not { ValueKind: System.Text.Json.JsonValueKind.Object } data)
+        {
+            return "";
+        }
+
+        if (e.Type == "opStateChanged"
+            && data.TryGetProperty("from", out var from) && from.TryGetInt32(out var f)
+            && data.TryGetProperty("to", out var to) && to.TryGetInt32(out var t))
+        {
+            return $"{OpState(f)} → {OpState(t)}";
+        }
+
+        return string.Join(", ", data.EnumerateObject().Select(p => p.Value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? $"{p.Name}: {p.Value.GetString()}"
+            : $"{p.Name}: {p.Value.GetRawText()}"));
+    }
+
     /// <summary>Local date and time, short format.</summary>
     public static string LocalTime(DateTimeOffset? t) =>
         t is { } v ? v.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : Dash;

@@ -128,6 +128,14 @@ require role `bench` for `/api/*`.
 | `GET /api/devices` | `DeviceSummaryDto[]`, ordered by device ID |
 | `GET /api/devices/{deviceId}/state` | `DeviceStateDto`; `404` if the device is not in `Devices` |
 | `GET /api/devices/{deviceId}/telemetry?from=&to=` | `TelemetryPointDto[]` (ISO 8601 times; default last 24 h; at most 500 points, equal-time buckets). Range > 24 h, unparsable or `from` ≥ `to` → `400 {"error"}`; unknown device → `404` |
+| `GET /api/devices/{deviceId}/hourly?from=&to=` | `HourlyRollupDto[]`, one per UTC hour that has records (default last 32 days, at most 62). Energy is power integrated over time; each sample holds until the next, at most 60 s, so gaps count as no data |
+| `GET /api/devices/{deviceId}/events?from=&to=` | `DeviceEventDto[]`: events only, no health records (same range rules as `hourly`; newest 2000) |
+
+Hourly rollups are written by the Device app's `Rollup` timer (every 5 min). Each upload upserts a
+`RollupPending` marker for every UTC hour it touches; the timer recomputes those hours from the raw
+rows into `TelemetryHourly` and deletes a marker only if it was not rewritten meanwhile, so late
+uploads after an outage are summarised too. To backfill, insert markers (PK device ID, RK
+`yyyyMMddHH`) for the hours to rebuild.
 
 Read-time values: `connectivity` is `online` (last seen ≤ 3 min ago), `delayed` (≤ 15 min) or
 `offline`; `storedEnergyPercent` = `(1 − take / capacity) × 100` clamped to 0–100, and `null`

@@ -115,3 +115,68 @@ public sealed class CurrentStateEntity : EntityBase
 public sealed class DeviceEntity : EntityBase
 {
 }
+
+/// <summary>
+/// <c>TelemetryHourly</c>: summary of one UTC hour of samples and health records (PK device ID,
+/// RK <c>yyyyMMddHH</c>). Recomputed from the raw rows whenever the hour receives records, so it
+/// is always a pure function of what is stored.
+/// </summary>
+public sealed class HourlyRollupEntity : EntityBase
+{
+    public DateTimeOffset HourStart { get; set; }
+
+    public int SampleCount { get; set; }
+
+    /// <summary>Seconds of the hour that samples account for (each holds until the next, at most 60 s).</summary>
+    public double CoveredSeconds { get; set; }
+
+    /// <summary>Electricity used: power integrated over the covered seconds.</summary>
+    public double EnergyWh { get; set; }
+
+    /// <summary>Covered seconds with op state 1 (running).</summary>
+    public double HeatingSeconds { get; set; }
+
+    /// <summary>Time-weighted mean power over the covered seconds; null with no samples.</summary>
+    public double? MeanW { get; set; }
+
+    public int? MaxW { get; set; }
+
+    public double? StoredEnergyPercentMean { get; set; }
+
+    public double? StoredEnergyPercentMin { get; set; }
+
+    public double? StoredEnergyPercentMax { get; set; }
+
+    /// <summary>The hour's last sample's energy take, in Wh.</summary>
+    public int? PresentEnergyTakeWh { get; set; }
+
+    public int? TotalStorageCapacityWh { get; set; }
+
+    public int HealthCount { get; set; }
+
+    public double? RssiMeanDbm { get; set; }
+
+    public int? RssiMinDbm { get; set; }
+
+    public long? BufferDepthMax { get; set; }
+
+    public long? FreeHeapMinBytes { get; set; }
+
+    /// <summary>Records of kind <c>event</c> in the hour.</summary>
+    public int EventCount { get; set; }
+
+    public int Boots { get; set; }
+
+    public int HeaterLinkLost { get; set; }
+
+    /// <summary>True when the hour's last sample was simulated.</summary>
+    public bool Simulated { get; set; }
+}
+
+/// <summary>
+/// <c>RollupPending</c>: an hour that received records since it was last summarised (PK device ID,
+/// RK <c>yyyyMMddHH</c>). Written by ingest, deleted by the rollup timer.
+/// </summary>
+public sealed class RollupPendingEntity : EntityBase
+{
+}

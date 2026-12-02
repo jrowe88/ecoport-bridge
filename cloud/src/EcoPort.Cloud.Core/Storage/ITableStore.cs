@@ -26,4 +26,21 @@ public interface ITableStore
     /// <summary>Samples with <paramref name="from"/> ≤ t ≤ <paramref name="to"/>, oldest first.</summary>
     IAsyncEnumerable<TelemetryEntity> QueryTelemetryAsync(
         string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+
+    /// <summary>
+    /// The device's <c>DeviceEvents</c> rows with <paramref name="from"/> ≤ t ≤ <paramref name="to"/>,
+    /// oldest first; only kind <paramref name="kind"/> when given.
+    /// </summary>
+    IAsyncEnumerable<DeviceEventEntity> QueryDeviceEventsAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, string? kind, CancellationToken ct);
+
+    /// <summary>Hourly rollups of the hours from the one holding <paramref name="from"/> to the one holding <paramref name="to"/>, oldest first.</summary>
+    IAsyncEnumerable<HourlyRollupEntity> QueryHourlyAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+
+    /// <summary>Up to <paramref name="max"/> pending-rollup markers, any device.</summary>
+    IAsyncEnumerable<RollupPendingEntity> ListRollupPendingAsync(int max, CancellationToken ct);
+
+    /// <summary>Deletes the marker if unchanged since read (ETag); false when it was rewritten or is gone.</summary>
+    Task<bool> TryDeleteRollupPendingAsync(RollupPendingEntity marker, CancellationToken ct);
 }

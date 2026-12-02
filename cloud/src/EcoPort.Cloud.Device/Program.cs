@@ -2,6 +2,7 @@ using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using EcoPort.Cloud.Core.Auth;
 using EcoPort.Cloud.Core.Ingest;
+using EcoPort.Cloud.Core.Rollup;
 using EcoPort.Cloud.Core.Storage;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Builder;
@@ -33,5 +34,6 @@ else
 
 builder.Services.AddSingleton<RecordIngestor>();
 builder.Services.AddSingleton<DeviceUploadHandler>();
+builder.Services.AddSingleton<RollupProcessor>();
 
 builder.Build().Run();

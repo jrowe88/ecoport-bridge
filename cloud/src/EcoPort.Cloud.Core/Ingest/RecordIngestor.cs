@@ -11,7 +11,8 @@ namespace EcoPort.Cloud.Core.Ingest;
 /// <summary>
 /// Stores a validated upload: samples to <c>Telemetry</c> (one transaction per UTC-day partition),
 /// events and health to <c>DeviceEvents</c>, then moves <c>CurrentState</c> forward (never back)
-/// with optimistic concurrency. Raw rows are idempotent upserts, so a retried upload is harmless.
+/// with optimistic concurrency, and finally marks every UTC hour the records fall in as pending for
+/// the hourly rollup. Raw rows and markers are idempotent upserts, so a retried upload is harmless.
 /// </summary>
 public sealed class RecordIngestor(ITableStore store, ILogger<RecordIngestor>? logger = null)
 {
@@ -46,6 +47,16 @@ public sealed class RecordIngestor(ITableStore store, ILogger<RecordIngestor>? l
         }
 
         await UpdateCurrentStateAsync(req, now, ct).ConfigureAwait(false);
+
+        // After the raw rows, so the rollup timer always finds the data a marker points at.
+        var markers = req.Records
+            .Select(r => TableKeys.Hour(req.DeviceId, r.T!.Value))
+            .Distinct()
+            .Select(k => new RollupPendingEntity { PartitionKey = k.Pk, RowKey = k.Rk });
+        foreach (var chunk in markers.Chunk(MaxBatch))
+        {
+            await store.UpsertBatchAsync(TableNames.RollupPending, chunk, ct).ConfigureAwait(false);
+        }
 
         return new UploadResponse(req.Records.Max(r => r.Seq), now, CommandsPending: false);
     }

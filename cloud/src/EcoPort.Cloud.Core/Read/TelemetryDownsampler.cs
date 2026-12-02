@@ -46,7 +46,8 @@ public static class TelemetryDownsampler
                 first + TimeSpan.FromTicks(meanTicks),
                 bucket[^1].OpState,
                 (int)Math.Round(bucket.Average(p => (double)p.ElectricityRateW), MidpointRounding.AwayFromZero),
-                percents.Count == 0 ? null : percents.Average()));
+                percents.Count == 0 ? null : percents.Average(),
+                bucket[^1].PresentEnergyTakeWh));
         }
 
         return result;

@@ -18,6 +18,8 @@ param tableNames array = [
   'Telemetry'
   'DeviceEvents'
   'CurrentState'
+  'TelemetryHourly'
+  'RollupPending'
 ]
 
 resource storage 'Microsoft.Storage/storageAccounts@2026-06-01' = {

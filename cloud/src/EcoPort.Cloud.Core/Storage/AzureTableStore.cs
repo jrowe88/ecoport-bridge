@@ -8,7 +8,7 @@ namespace EcoPort.Cloud.Core.Storage;
 
 /// <summary>
 /// <see cref="ITableStore"/> on Azure Table Storage (or Azurite). When <paramref name="createTables"/>
-/// is true (the Device API), the four tables are created on first use if missing. The User API
+/// is true (the Device API), the tables are created on first use if missing. The User API
 /// passes false: it only holds a read-only credential, and the tables already exist (Bicep creates
 /// them in Azure; the Device API creates them in Azurite).
 /// </summary>
@@ -131,6 +131,73 @@ public sealed class AzureTableStore(TableServiceClient service, bool createTable
             {
                 yield return e;
             }
+        }
+    }
+
+    public async IAsyncEnumerable<DeviceEventEntity> QueryDeviceEventsAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, string? kind, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (to < from)
+        {
+            yield break;
+        }
+
+        var client = await TableAsync(TableNames.DeviceEvents, ct).ConfigureAwait(false);
+        var lo = TableKeys.DeviceEvent(deviceId, from, 0).Rk;
+        var hi = TableKeys.DeviceEvent(deviceId, to, uint.MaxValue).Rk;
+        var filter = kind is null
+            ? TableClient.CreateQueryFilter($"PartitionKey eq {deviceId} and RowKey ge {lo} and RowKey le {hi}")
+            : TableClient.CreateQueryFilter($"PartitionKey eq {deviceId} and RowKey ge {lo} and RowKey le {hi} and Kind eq {kind}");
+        await foreach (var e in client.QueryAsync<DeviceEventEntity>(filter, cancellationToken: ct).ConfigureAwait(false))
+        {
+            yield return e;
+        }
+    }
+
+    public async IAsyncEnumerable<HourlyRollupEntity> QueryHourlyAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (to < from)
+        {
+            yield break;
+        }
+
+        var client = await TableAsync(TableNames.TelemetryHourly, ct).ConfigureAwait(false);
+        var lo = TableKeys.Hour(deviceId, from).Rk;
+        var hi = TableKeys.Hour(deviceId, to).Rk;
+        var filter = TableClient.CreateQueryFilter($"PartitionKey eq {deviceId} and RowKey ge {lo} and RowKey le {hi}");
+        await foreach (var e in client.QueryAsync<HourlyRollupEntity>(filter, cancellationToken: ct).ConfigureAwait(false))
+        {
+            yield return e;
+        }
+    }
+
+    public async IAsyncEnumerable<RollupPendingEntity> ListRollupPendingAsync(int max, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var client = await TableAsync(TableNames.RollupPending, ct).ConfigureAwait(false);
+        var count = 0;
+        await foreach (var e in client.QueryAsync<RollupPendingEntity>(maxPerPage: Math.Min(max, 1000), cancellationToken: ct).ConfigureAwait(false))
+        {
+            if (count++ >= max)
+            {
+                yield break;
+            }
+
+            yield return e;
+        }
+    }
+
+    public async Task<bool> TryDeleteRollupPendingAsync(RollupPendingEntity marker, CancellationToken ct)
+    {
+        var client = await TableAsync(TableNames.RollupPending, ct).ConfigureAwait(false);
+        try
+        {
+            await client.DeleteEntityAsync(marker.PartitionKey, marker.RowKey, marker.ETag, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (RequestFailedException ex) when (ex.Status is 404 or 412)
+        {
+            return false;
         }
     }
 

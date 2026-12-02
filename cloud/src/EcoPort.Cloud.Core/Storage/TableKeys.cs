@@ -23,6 +23,24 @@ public static class TableKeys
     public static string TelemetryPartition(string deviceId, DateTimeOffset t) =>
         $"{deviceId}_{t.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
 
+    /// <summary>
+    /// <c>TelemetryHourly</c> and <c>RollupPending</c>: PK <c>{deviceId}</c>, RK <c>{yyyyMMddHH}</c> of the
+    /// UTC hour holding <paramref name="t"/>.
+    /// </summary>
+    public static (string Pk, string Rk) Hour(string deviceId, DateTimeOffset t) =>
+        (deviceId, t.UtcDateTime.ToString("yyyyMMddHH", CultureInfo.InvariantCulture));
+
+    /// <summary>The start of the UTC hour named by an hour RowKey (<c>yyyyMMddHH</c>).</summary>
+    public static DateTimeOffset HourStart(string hourRowKey) =>
+        new(DateTime.ParseExact(hourRowKey, "yyyyMMddHH", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal), TimeSpan.Zero);
+
+    /// <summary>The start of the UTC hour holding <paramref name="t"/>.</summary>
+    public static DateTimeOffset HourStart(DateTimeOffset t)
+    {
+        var u = t.UtcDateTime;
+        return new DateTimeOffset(u.Year, u.Month, u.Day, u.Hour, 0, 0, TimeSpan.Zero);
+    }
+
     /// <summary>The <c>HHmmssfff</c> prefix of a Telemetry RowKey.</summary>
     public static string TimeOfDay(DateTimeOffset t) =>
         t.UtcDateTime.ToString("HHmmssfff", CultureInfo.InvariantCulture);

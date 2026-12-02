@@ -140,6 +140,64 @@ internal sealed class FakeTableStore : ITableStore
         await Task.CompletedTask;
     }
 
+    public async IAsyncEnumerable<DeviceEventEntity> QueryDeviceEventsAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, string? kind, [EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var row in Rows<DeviceEventEntity>(TableNames.DeviceEvents))
+        {
+            if (row.PartitionKey == deviceId && row.T >= from && row.T <= to && (kind is null || row.Kind == kind))
+            {
+                yield return row;
+            }
+        }
+
+        await Task.CompletedTask;
+    }
+
+    public async IAsyncEnumerable<HourlyRollupEntity> QueryHourlyAsync(
+        string deviceId, DateTimeOffset from, DateTimeOffset to, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var lo = TableKeys.Hour(deviceId, from).Rk;
+        var hi = TableKeys.Hour(deviceId, to).Rk;
+        foreach (var row in Rows<HourlyRollupEntity>(TableNames.TelemetryHourly))
+        {
+            if (row.PartitionKey == deviceId
+                && string.CompareOrdinal(row.RowKey, lo) >= 0
+                && string.CompareOrdinal(row.RowKey, hi) <= 0)
+            {
+                yield return row;
+            }
+        }
+
+        await Task.CompletedTask;
+    }
+
+    public async IAsyncEnumerable<RollupPendingEntity> ListRollupPendingAsync(int max, [EnumeratorCancellation] CancellationToken ct)
+    {
+        foreach (var row in Rows<RollupPendingEntity>(TableNames.RollupPending).Take(max))
+        {
+            yield return row;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    /// <summary>Called before each marker delete, e.g. to let ingest "rewrite" the marker meanwhile.</summary>
+    public Action<FakeTableStore, RollupPendingEntity>? BeforeMarkerDelete { get; set; }
+
+    public Task<bool> TryDeleteRollupPendingAsync(RollupPendingEntity marker, CancellationToken ct)
+    {
+        BeforeMarkerDelete?.Invoke(this, marker);
+        var key = (TableNames.RollupPending, marker.PartitionKey, marker.RowKey);
+        if (!_rows.TryGetValue(key, out var current) || current.ETag != marker.ETag)
+        {
+            return Task.FromResult(false);
+        }
+
+        _rows.Remove(key);
+        return Task.FromResult(true);
+    }
+
     private ETag NextETag() => new(string.Create(CultureInfo.InvariantCulture, $"W/\"{++_etag}\""));
 
     private static ITableEntity Clone(ITableEntity e)

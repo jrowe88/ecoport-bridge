@@ -1,0 +1,60 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* A ChartSpec drawn by wwwroot/js/charts.js (Apache ECharts). Redraws whenever Spec changes. *@
+<div @ref="_element" class="echart" style="height: @Height; width: 100%" role="img" aria-label="@Label" data-testid="@TestId"></div>
+
+@code {
+    [Parameter, EditorRequired] public ChartSpec Spec { get; set; } = default!;
+
+    /// <summary>Accessible name, e.g. "Power over the last 24 hours".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string Height { get; set; } = "240px";
+
+    [Parameter] public string? TestId { get; set; }
+
+    private ElementReference _element;
+    private IJSObjectReference? _module;
+    private ChartSpec? _drawn;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (ReferenceEquals(_drawn, Spec))
+        {
+            return;
+        }
+
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/charts.js");
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("render", _element, Spec);
+            }
+
+            _drawn = Spec;
+        }
+        catch (JSDisconnectedException)
+        {
+            // Page is going away.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _module.InvokeVoidAsync("dispose", _element);
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

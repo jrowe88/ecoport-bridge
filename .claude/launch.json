@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-dev",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "web/EcoPort.Web", "--launch-profile", "http"],
+      "port": 5000
+    },
+    {
+      "name": "dashboard-swa",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "--yes", "@azure/static-web-apps-cli@2.1.0", "start", "http://localhost:5000",
+        "--api-devserver-url", "http://localhost:7072",
+        "--swa-config-location", "web/EcoPort.Web/wwwroot",
+        "--port", "4280"
+      ],
+      "port": 4280
+    }
+  ]
+}

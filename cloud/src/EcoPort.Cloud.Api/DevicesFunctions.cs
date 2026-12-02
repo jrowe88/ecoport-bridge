@@ -38,6 +38,26 @@ public sealed class DevicesFunctions(DeviceQueries queries)
         return await Respond(req, await queries.GetTelemetryAsync(deviceId, query["from"], query["to"], ct), ct);
     }
 
+    [Function("GetDeviceHourly")]
+    public async Task<HttpResponseData> GetHourly(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "devices/{deviceId}/hourly")] HttpRequestData req,
+        string deviceId,
+        CancellationToken ct)
+    {
+        var query = HttpUtility.ParseQueryString(req.Url.Query);
+        return await Respond(req, await queries.GetHourlyAsync(deviceId, query["from"], query["to"], ct), ct);
+    }
+
+    [Function("GetDeviceEvents")]
+    public async Task<HttpResponseData> GetEvents(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "devices/{deviceId}/events")] HttpRequestData req,
+        string deviceId,
+        CancellationToken ct)
+    {
+        var query = HttpUtility.ParseQueryString(req.Url.Query);
+        return await Respond(req, await queries.GetEventsAsync(deviceId, query["from"], query["to"], ct), ct);
+    }
+
     private static Task<HttpResponseData> Respond<T>(HttpRequestData req, ApiResult<T> result, CancellationToken ct) =>
         result.StatusCode switch
         {

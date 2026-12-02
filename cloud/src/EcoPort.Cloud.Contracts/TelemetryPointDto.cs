@@ -5,4 +5,5 @@ public sealed record TelemetryPointDto(
     DateTimeOffset T,
     int OpState,
     int ElectricityRateW,
-    double? StoredEnergyPercent);
+    double? StoredEnergyPercent,
+    int? PresentEnergyTakeWh = null);

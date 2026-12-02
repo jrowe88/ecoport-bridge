@@ -87,3 +87,17 @@ code {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+/* Device page stat cards: 2 columns on phones, 3 on tablets, all 5 in a row from 760px. */
+.stat-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+@media (min-width: 560px) {
+    .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 760px) {
+    .stat-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
